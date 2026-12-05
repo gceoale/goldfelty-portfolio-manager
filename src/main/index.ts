@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme, powerMonitor, session, shell } from 'electron'
+import { app, BrowserWindow, Menu, nativeTheme, powerMonitor, screen, session, shell } from 'electron'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Store } from './store.ts'
@@ -7,6 +7,7 @@ import { Prefs } from './prefs.ts'
 import { registerIpc, startAutoLock, lockApp, type Runtime } from './ipc.ts'
 import { registerDeepLinks, onDeepLink } from './deepLinks.ts'
 import { ConnectionManager } from './connections/index.ts'
+import { openConnector } from './connections/hiddenBrowser.ts'
 import { disposeProviders } from './rpc.ts'
 import { Updater, detectThisInstall, updateArch } from './updater.ts'
 
@@ -187,7 +188,10 @@ void app.whenReady().then(() => {
   const prefs = new Prefs(dataDir)
   const store = new Store(dataDir)
   const vault = new Vault(dataDir)
-  const connections = new ConnectionManager(dataDir, (url) => shell.openExternal(url))
+  // Browser wallets are reached through a small connector window, kept out of the way.
+  const connections = new ConnectionManager(dataDir, async (url) => {
+    await openConnector(url, screen.getPrimaryDisplay().workArea, (u) => shell.openExternal(u))
+  })
   const updater = new Updater({
     currentVersion: app.getVersion(),
     dataDir,

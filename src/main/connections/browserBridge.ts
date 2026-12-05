@@ -78,7 +78,7 @@ export interface WalletEvent {
 export class BridgeClosedError extends Error {
   code = 'BRIDGE_CLOSED'
   constructor(name: string) {
-    super(`Open the Goldfelty tab in your browser to use ${name}.`)
+    super(`Goldfelty couldn’t reach ${name} in your browser. Make sure the browser is open, then try again.`)
   }
 }
 
@@ -352,7 +352,7 @@ export class BrowserBridge {
       if (job.pageId !== pageId) continue
       clearTimeout(job.timer)
       this.jobs.delete(job.id)
-      job.reject(new WalletRequestError('The browser tab was closed before the wallet answered.', 'PAGE_CLOSED'))
+      job.reject(new WalletRequestError('The connector window closed before the wallet answered. Try again.', 'PAGE_CLOSED'))
     }
   }
 

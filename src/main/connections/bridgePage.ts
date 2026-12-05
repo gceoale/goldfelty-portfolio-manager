@@ -21,7 +21,7 @@ export const BRIDGE_PAGE = String.raw`<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Goldfelty</title>
+<title>Goldfelty Connector</title>
 <style>
   :root {
     --bg: #f5f5f7; --panel: #fff; --line: rgba(0,0,0,.1); --text: #1d1d1f; --muted: #6e6e73;
@@ -71,7 +71,7 @@ export const BRIDGE_PAGE = String.raw`<!doctype html>
   </div>
   <div class="panel" id="list"><div class="empty">Looking for wallets in this browser…</div></div>
   <div class="status" id="status"></div>
-  <p class="note">Keep this tab open while you use Goldfelty. It only talks to the app on this computer and to the wallets in this browser. Every transfer and signature is approved in the wallet itself.</p>
+  <p class="note">Goldfelty runs your browser wallets here, out of the way. You can minimise this window; the app opens it again whenever it’s needed. It only talks to the app on this computer and to the wallets in this browser, and every transfer and signature is approved in the wallet itself.</p>
 </main>
 <script>
 (function () {
@@ -137,7 +137,7 @@ export const BRIDGE_PAGE = String.raw`<!doctype html>
     });
     return post('/api/hello', { providers: list }).then(function (r) {
       if (r.ok) $('sub').textContent = 'Connected to the app';
-      else if (r.status === 403) $('sub').textContent = 'This tab is no longer linked. Open a new one from the Goldfelty app.';
+      else if (r.status === 403) $('sub').textContent = 'This window is no longer linked. Goldfelty opens a new one when it needs it.';
     }, function () {
       $('sub').textContent = 'Can’t reach the app. Is Goldfelty open?';
     });
@@ -435,10 +435,10 @@ export const BRIDGE_PAGE = String.raw`<!doctype html>
       return;
     }
     var s = $('status');
-    s.textContent = want.name + ' isn’t showing up in this browser. If you just opened the browser or installed it, reload this tab. If it’s in a different browser, open the link from Goldfelty there instead.';
+    s.textContent = want.name + ' isn’t showing up in this browser. If you just opened the browser or installed it, reload this window. If it’s in a different browser, copy the link from Goldfelty and open it there instead.';
     s.className = 'status warn';
     // Some wallets (Bitget, Ctrl) don't load into tabs opened while they are still starting up.
-    var again = el('button', null, 'Reload this tab');
+    var again = el('button', null, 'Reload');
     again.type = 'button';
     again.addEventListener('click', function () { location.reload(); });
     s.appendChild(document.createTextNode(' '));
@@ -496,7 +496,7 @@ export const BRIDGE_PAGE = String.raw`<!doctype html>
     fetch('/api/poll?pageId=' + encodeURIComponent(PAGE), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) {
         if (r.status === 410) return hello().then(pump);
-        if (r.status === 403) { alive = false; $('sub').textContent = 'This tab is no longer linked. Open a new one from the Goldfelty app.'; return; }
+        if (r.status === 403) { alive = false; $('sub').textContent = 'This window is no longer linked. Goldfelty opens a new one when it needs it.'; return; }
         return r.json().then(function (job) {
           if (job && job.id) {
             // Do not wait for the wallet before polling again: a second wallet

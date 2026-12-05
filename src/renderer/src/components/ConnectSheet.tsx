@@ -162,7 +162,7 @@ export function ConnectSheet({ onDone }: { onDone?: (wallets: Wallet[]) => void 
 
   const stageText = (stage: ConnectStage | null, fallback: string): string => {
     if (!stage) return fallback
-    if (stage.stage === 'opening-browser') return 'Opening a Goldfelty tab in your browser…'
+    if (stage.stage === 'opening-browser') return 'Starting the Goldfelty connector in your browser…'
     if (stage.stage === 'waiting-for-tab') return `Looking for ${stage.wallet} in your browser…`
     return `Approve the connection in ${stage.wallet}.`
   }
@@ -210,8 +210,8 @@ export function ConnectSheet({ onDone }: { onDone?: (wallets: Wallet[]) => void 
           <h3 className="list-title">Browser extensions</h3>
           <p className="muted small">
             {bridge?.pages
-              ? `${bridge.pages} Goldfelty tab${bridge.pages === 1 ? '' : 's'} open. Wallets found there are listed first.`
-              : 'Pick your wallet and Goldfelty opens a tab in your default browser to reach it.'}
+              ? 'Wallets found in your browser are listed first.'
+              : 'Pick your wallet. Goldfelty reaches it through a small connector window in your browser, kept out of the way.'}
           </p>
           <ul className="pick-list">
             {detected.filter(({ d }) => matches(d.name)).map(({ d, families }) => (

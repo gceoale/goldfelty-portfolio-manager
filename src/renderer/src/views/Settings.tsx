@@ -78,7 +78,7 @@ function Connections(): JSX.Element {
             detail={
               <>
                 <StatusDot on={c.active} label={c.active ? 'Reachable' : 'Not reachable'} /> {kindLabel[c.kind]} · {count} account{count === 1 ? '' : 's'}
-                {c.active ? '' : c.kind === 'browser' ? ' · open the Goldfelty tab to reach it' : ''}
+                {c.active ? '' : c.kind === 'browser' ? ' · Goldfelty reconnects it when needed' : ''}
               </>
             }
           >
@@ -98,9 +98,12 @@ function Connections(): JSX.Element {
           Connect a wallet…
         </Button>
       </Row>
-      <Row label="Goldfelty browser tab" detail="Browser wallets are reached through a tab Goldfelty opens on this computer.">
+      <Row
+        label="Browser connector"
+        detail="Browser wallets are reached through a small Goldfelty window in your browser. It opens by itself when needed; you never have to keep anything open."
+      >
         <Button small onClick={() => void run(api.connections.openBridge())}>
-          Open tab
+          Reconnect now
         </Button>
       </Row>
     </Group>

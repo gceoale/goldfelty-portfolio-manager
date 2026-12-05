@@ -1,5 +1,5 @@
 import { getAddress, isAddress } from 'ethers'
-import { BrowserBridge, WalletRequestError } from './browserBridge.ts'
+import { BridgeClosedError, BrowserBridge, WalletRequestError } from './browserBridge.ts'
 import { FrameConnector, FrameUnavailableError } from './frame.ts'
 import { WalletConnectService, wcConnectionId } from './walletconnect.ts'
 import { REGISTRY_BY_ID, FRAME_ID, providerIdFor } from '../../shared/walletRegistry.ts'
@@ -55,7 +55,7 @@ export class ConnectionManager {
   private readonly listeners = new Set<() => void>()
   private readonly batchSupport = new Map<string, { ok: boolean; at: number }>()
 
-  private readonly openUrl: (url: string) => Promise<void>
+  readonly openUrl: (url: string) => Promise<void>
 
   constructor(dataDir: string, openUrl: (url: string) => Promise<void>, frame?: FrameConnector) {
     this.openUrl = openUrl
@@ -147,7 +147,7 @@ export class ConnectionManager {
         progress({ stage: 'waiting-for-tab', wallet: name })
         const result = await this.waitForMatch(providerId, rdns, 5 * 60_000)
         if (result === 'missing') throw new NotInstalledError(name, entry?.homepage ?? null)
-        if (!result) throw new WalletRequestError('No Goldfelty tab opened in time. Try again.', 'TIMEOUT')
+        if (!result) throw new WalletRequestError('Your browser didn’t open the Goldfelty connector in time. Try again.', 'TIMEOUT')
         found = result
         // Its other chains are found by later scans of the page; give them a moment.
         await new Promise((resolve) => setTimeout(resolve, 1_500))
@@ -284,12 +284,23 @@ export class ConnectionManager {
     return connection
   }
 
-  /** A raw EIP-1193 request, sent to wherever this connection lives. */
-  async request(connectionId: string, method: string, params: unknown[], chainId?: number): Promise<unknown> {
+  /**
+   * A raw EIP-1193 request, sent to wherever this connection lives. For a
+   * browser wallet whose Goldfelty tab was closed, the tab is opened again
+   * and the request waits for the wallet to load there, unless `reopen` is
+   * false (for reads that shouldn't open a browser on their own).
+   */
+  async request(connectionId: string, method: string, params: unknown[], chainId?: number, reopen = true): Promise<unknown> {
     const connection = this.get(connectionId)
     switch (connection.kind) {
       case 'browser':
-        return this.bridge.request(connection.rdns!, connection.name, method, params)
+        try {
+          return await this.bridge.request(connection.rdns!, connection.name, method, params)
+        } catch (error) {
+          if (!(error instanceof BridgeClosedError) || !reopen) throw error
+          await this.reopenTab(connection.rdns!, connection.name)
+          return this.bridge.request(connection.rdns!, connection.name, method, params)
+        }
       case 'frame':
         return this.frame.request(method, params)
       case 'walletconnect':
@@ -351,6 +362,21 @@ export class ConnectionManager {
     return hash
   }
 
+  private reopening: Promise<void> | null = null
+
+  /** Open a Goldfelty tab again (once, however many requests need it) and wait for `rdns` to load there. */
+  private async reopenTab(rdns: string, name: string): Promise<void> {
+    await this.bridge.start()
+    if (this.bridge.status().pages === 0) {
+      this.reopening ??= this.openUrl(this.bridge.issueLink()!).finally(() => {
+        setTimeout(() => (this.reopening = null), 5_000).unref?.()
+      })
+      await this.reopening
+    }
+    const found = await this.bridge.waitForProvider([rdns], 90_000)
+    if (!found || found === 'missing') throw new BridgeClosedError(name)
+  }
+
   /** Whether the wallet can put several calls in one atomic approval on `chainId` (EIP-5792). Cached briefly. */
   async canBatch(connectionId: string, chainId: number, from: string): Promise<boolean> {
     const key = `${connectionId}|${chainId}|${from.toLowerCase()}`
@@ -361,7 +387,7 @@ export class ConnectionManager {
     try {
       // No prompt: getCapabilities only reads. Bounded so a slow wallet can't stall a quote.
       const caps = (await Promise.race([
-        this.request(connectionId, 'wallet_getCapabilities', [from, [hex]], chainId),
+        this.request(connectionId, 'wallet_getCapabilities', [from, [hex]], chainId, false),
         new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5_000).unref?.())
       ])) as Record<string, { atomic?: { status?: string }; atomicBatch?: { supported?: boolean } }> | null
       const entry = caps?.[hex] ?? caps?.[String(chainId)]

@@ -535,7 +535,7 @@ export function registerIpc(runtime: Runtime): void {
 
   handle('connections:openBridge', async () => {
     requireUnlocked(runtime)
-    await shell.openExternal(await connections.bridgeLink())
+    await connections.openUrl(await connections.bridgeLink())
     return true
   })
 

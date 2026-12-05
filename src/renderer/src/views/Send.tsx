@@ -159,7 +159,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
                           {r.walletLabel} <span className="muted">on {r.chainName}</span>
                         </span>
                         <span className="muted small">
-                          {shortAddress(r.address)} · {r.reachable ? `via ${r.providerName ?? 'wallet'}` : `${r.providerName ?? 'Wallet'} isn’t reachable right now`}
+                          {shortAddress(r.address)} · {r.reachable ? `via ${r.providerName ?? 'wallet'}` : r.walletKind === 'browser' ? `via ${r.providerName ?? 'wallet'} (reconnects when you send)` : `${r.providerName ?? 'Wallet'} isn’t reachable right now`}
                         </span>
                       </span>
                       <span className="route-amount">
@@ -293,7 +293,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
               {phase.quote.fee && phase.quote.approvals === 'one' ? (
                 <p className="muted">The same approval pays the Goldfelty fee of {tokenAmount(phase.quote.fee.amount, phase.quote.fee.symbol)}.</p>
               ) : null}
-              {route?.walletKind === 'browser' ? <p className="muted small">It appears in your browser, in the Goldfelty tab.</p> : null}
+              {route?.walletKind === 'browser' ? <p className="muted small">Your wallet’s approval window appears on screen.</p> : null}
               {route?.walletKind === 'walletconnect' ? <p className="muted small">Check your phone.</p> : null}
             </div>
           </div>

@@ -70,7 +70,7 @@ export function WalletDetail({ id }: { id: string }): JSX.Element {
                   {reachable
                     ? `Reachable through ${wallet.providerName}`
                     : wallet.kind === 'browser'
-                      ? `Open the Goldfelty tab in the browser that has ${wallet.providerName} to send`
+                      ? `Goldfelty reconnects ${wallet.providerName} when you send`
                       : wallet.kind === 'frame'
                         ? 'Open Frame to send'
                         : 'Phone not connected right now'}
