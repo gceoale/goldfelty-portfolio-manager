@@ -11,7 +11,7 @@
  *   - a mock JSON-RPC node and price feed, so balances are deterministic.
  *
  * It walks setup, connects the wallet, signs up, reads balances, sends ETH,
- * SOL and BTC (checking each transfer and its 0.5% fee go where they
+ * SOL and BTC (checking each transfer and its fee (0.5% here) go where they
  * should), visits every
  * page, locks and unlocks, and fails on any console error or CSP violation.
  *
@@ -422,6 +422,8 @@ function makeWalletBackend() {
     }
   })
   const page = await app.firstWindow()
+  // Screenshots of finished screens, not of animations halfway through.
+  await page.emulateMedia({ reducedMotion: 'reduce' }).catch(() => undefined)
   let expectBlocked = false
   page.on('console', (msg) => {
     // The probe below is meant to be blocked; anything else is a failure.
@@ -672,7 +674,7 @@ function makeWalletBackend() {
   await page.locator('#send-amount').fill('1.5')
   await page.getByRole('button', { name: 'Review' }).click()
   await page.getByText('Goldfelty fee (0.5%)').waitFor({ timeout: 15_000 })
-  await page.getByText(/one transaction to approve/).waitFor()
+  await page.getByText(/approve once/).waitFor()
   await shot('13g-send-sol-review')
   await page.getByRole('button', { name: /Send with Solflare/ }).click()
   await page.getByRole('heading', { name: 'Sent' }).waitFor({ timeout: 20_000 })

@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import mark from '../assets/mark.png'
 import { useApp, type Page } from '../state/app.tsx'
 import { ActivityIcon, LockIcon, OverviewIcon, PlusIcon, ReceiveIcon, SendIcon, SettingsIcon } from './Icons.tsx'
 import { StatusDot, WalletGlyph } from './ui.tsx'
@@ -27,6 +28,10 @@ export function Sidebar(): JSX.Element {
   return (
     <nav className="sidebar" aria-label="Goldfelty">
       <div className="sidebar-drag" />
+      <div className="sidebar-brand">
+        <img src={mark} alt="" />
+        <span>Goldfelty</span>
+      </div>
       <ul className="source-list">
         {NAV.map((item) => {
           const Icon = item.icon
