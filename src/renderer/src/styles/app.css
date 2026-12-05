@@ -1640,3 +1640,9 @@ select.input {
     animation-duration: 0.01ms !important;
   }
 }
+
+.chain-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

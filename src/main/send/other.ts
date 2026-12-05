@@ -79,10 +79,6 @@ export interface OtherSent {
   fee: null | { plan: FeePlan; status: 'sent' | 'declined' | 'failed'; hash: string | null; message?: string; sameTransaction: boolean }
 }
 
-function feeChanged(): OtherSendError {
-  return new OtherSendError('Goldfelty’s fee changed since you reviewed this. Review it again before sending.', 'FEE_CHANGED')
-}
-
 export async function sendOther(
   chain: Chain,
   settings: Settings,
@@ -91,13 +87,12 @@ export async function sendOther(
   token: TokenDef,
   to: string,
   units: bigint,
-  fee: FeePlan | null,
-  shownBps: number
+  /** Already limited to what the review screen showed. */
+  fee: FeePlan | null
 ): Promise<OtherSent> {
   const connectionId = wallet.connectionId!
   switch (chain.family) {
     case 'utxo': {
-      if ((fee?.bps ?? 0) > shownBps) throw feeChanged()
       const plan = await planBitcoin(chain, settings, wallet, to, units, fee)
       const signed = await signer.signPsbt(connectionId, plan.psbtHex, plan.inputs, wallet.address)
       const hash = await broadcastBitcoin(chain, settings, finishBitcoin(chain, plan, signed))
@@ -106,13 +101,11 @@ export async function sendOther(
     case 'solana': {
       const plan = await planSolana(chain, settings, wallet.address, to, token, units, fee)
       const charged = plan.feeIncluded ? fee : null
-      if ((charged?.bps ?? 0) > shownBps) throw feeChanged()
       const signed = await signer.signSolana(connectionId, wallet.address, plan.txBase64)
       const hash = await broadcastSolana(chain, settings, finishSolana(plan, wallet.address, signed))
       return { hash, fee: charged ? { plan: charged, status: 'sent', hash, sameTransaction: true } : null }
     }
     case 'tron': {
-      if ((fee?.bps ?? 0) > shownBps) throw feeChanged()
       const tx = await buildTron(chain, settings, wallet.address, to, token, units)
       const signed = await signer.signTron(connectionId, tx)
       const hash = await broadcastTron(chain, settings, finishTron(tx, wallet.address, signed))

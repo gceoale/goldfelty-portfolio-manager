@@ -159,7 +159,8 @@ export class WalletConnectService {
 
   async connect(chainIds: number[]): Promise<{ pending: PendingConnection; approved: Promise<WalletConnection> }> {
     const client = await this.ensureClient()
-    const chains = (chainIds.length ? chainIds : CHAINS.map((c) => c.id)).map((id) => `eip155:${id}`)
+    const evm = chainIds.filter((id) => CHAINS.some((c) => c.id === id && c.family === 'evm'))
+    const chains = (evm.length ? evm : [1]).map((id) => `eip155:${id}`)
     const { uri, approval } = await client.connect({
       // Require one chain and ask for the rest, so single-chain wallets can
       // still connect.
@@ -167,7 +168,7 @@ export class WalletConnectService {
         eip155: { methods: ['eth_sendTransaction', 'personal_sign'], chains: [chains[0]], events: ['chainChanged', 'accountsChanged'] }
       },
       optionalNamespaces: {
-        eip155: { methods: ['wallet_switchEthereumChain'], chains, events: ['chainChanged', 'accountsChanged'] }
+        eip155: { methods: ['wallet_switchEthereumChain', 'wallet_getCapabilities', 'wallet_sendCalls', 'wallet_getCallsStatus'], chains, events: ['chainChanged', 'accountsChanged'] }
       }
     })
     if (!uri) throw new Error('WalletConnect did not return a pairing link.')

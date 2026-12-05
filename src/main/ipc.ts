@@ -5,7 +5,7 @@ import { Vault, WeakPasswordError } from './vault.ts'
 import { scorePassword, MIN_PASSWORD_SCORE, WrongPasswordError } from './crypto.ts'
 import { detectAddress } from './addresses.ts'
 import { MAX_WALLETS, detachConnection, registerConnectionAccounts, trackAddress } from './wallets.ts'
-import { loadPortfolio } from './portfolio.ts'
+import { loadCachedPortfolio, loadPortfolio } from './portfolio.ts'
 import { executeTransfer, quoteTransfer, receiveRoutes, routesForSymbol, type Sender } from './transfers.ts'
 import {
   apiStatus,
@@ -19,7 +19,8 @@ import {
   type AccountSigner
 } from './goldfelty.ts'
 import { probeChain } from './rpc.ts'
-import { currentFeeBps, feeRecipient, feesEnabled } from './fees.ts'
+import { feeRecipient, feesEnabled } from './fees.ts'
+import { FEE_BPS, FEE_CAP_USD, FEE_TIERS, describeSchedule } from '../shared/fees.ts'
 import { clearPriceMemory } from './prices.ts'
 import type { ConnectionManager, ConnectStage } from './connections/index.ts'
 import type { Updater } from './updater.ts'
@@ -27,6 +28,7 @@ import { CHAINS, TOKENS, TOKEN_BY_KEY, getChain } from '../shared/chains.ts'
 import { WALLET_REGISTRY } from '../shared/walletRegistry.ts'
 import { canSign } from '../shared/types.ts'
 import { reportDue } from './sharing.ts'
+import { DISCOVERY_EVERY_MS, discoverChains, discoveryRunning, type DiscoveryResult } from './discovery.ts'
 import type { AppStatus, Balance, HistoryRange, Portfolio, Result, Wallet, WalletConnection } from '../shared/types.ts'
 
 /**
@@ -93,7 +95,7 @@ function chainId(value: unknown): number {
   return n
 }
 
-function transferInput(value: unknown): { walletId: string; tokenKey: string; to: string; amount: string; feeBps: number } {
+function transferInput(value: unknown): { walletId: string; tokenKey: string; to: string; amount: string; feeUnits: string } {
   const v = (value ?? {}) as Record<string, unknown>
   const tokenKey = str(v.tokenKey, 80, 'token')
   if (!TOKEN_BY_KEY.has(tokenKey)) throw new InputError('Unknown token.')
@@ -102,7 +104,8 @@ function transferInput(value: unknown): { walletId: string; tokenKey: string; to
     tokenKey,
     to: str(v.to, 64, 'address').trim(),
     amount: str(v.amount, 80, 'amount').trim(),
-    feeBps: Number(v.feeBps ?? 0)
+    // The fee in base units, as the review screen showed it. Digits only.
+    feeUnits: /^\d{1,78}$/.test(String(v.feeUnits ?? '0')) ? String(v.feeUnits ?? '0') : '0'
   }
 }
 
@@ -232,7 +235,30 @@ function afterConnect(runtime: Runtime, connection: WalletConnection): Wallet[] 
   const wallets = registerConnectionAccounts(runtime.store, connection, runtime.store.settings.enabledChains)
   broadcast(runtime, 'connections:changed')
   broadcast(runtime, 'portfolio:invalidate')
+  void scanNetworks(runtime, wallets.filter((w) => (w.family ?? 'evm') === 'evm').map((w) => w.id))
   return wallets
+}
+
+/**
+ * Look for the networks these wallets use (all wallets when none are given),
+ * and refresh what's shown if any were found. Never throws.
+ */
+async function scanNetworks(runtime: Runtime, walletIds?: string[]): Promise<DiscoveryResult | null> {
+  if (walletIds && walletIds.length === 0) return null
+  const { store } = runtime
+  try {
+    // A scan already under way may not include these wallets: let it finish, then scan for them.
+    if (discoveryRunning()) await discoverChains(store).catch(() => null)
+    if (!store.isOpen) return null
+    const result = await discoverChains(store, walletIds)
+    if (result.found.length && store.isOpen) {
+      broadcast(runtime, 'settings:changed', store.settings)
+      broadcast(runtime, 'portfolio:invalidate')
+    }
+    return result
+  } catch {
+    return null
+  }
 }
 
 export function registerIpc(runtime: Runtime): void {
@@ -248,6 +274,8 @@ export function registerIpc(runtime: Runtime): void {
       return !!c && connections.isActive(c)
     },
     sendTransaction: (connectionId, chain, tx) => connections.sendTransaction(connectionId, chain, tx),
+    canBatch: (connectionId, chain, from) => connections.canBatch(connectionId, chain, from),
+    sendCalls: (connectionId, chain, from, calls) => connections.sendCalls(connectionId, chain, from, calls),
     signPsbt: (connectionId, psbtHex, inputs, address) => connections.signPsbt(connectionId, psbtHex, inputs, address),
     signSolana: (connectionId, address, txBase64) => connections.signSolana(connectionId, address, txBase64),
     signTron: (connectionId, tx) => connections.signTron(connectionId, tx)
@@ -280,7 +308,10 @@ export function registerIpc(runtime: Runtime): void {
   // For Settings and the send screen: whether this build charges a fee, and the rate now.
   handle('app:feeInfo', async () => ({
     enabled: feesEnabled(),
-    bps: currentFeeBps(),
+    maxBps: feesEnabled() ? FEE_BPS : 0,
+    tiers: FEE_TIERS.map((t) => ({ upToUsd: Number.isFinite(t.upToUsd) ? t.upToUsd : null, bps: t.bps })),
+    capUsd: FEE_CAP_USD,
+    schedule: describeSchedule(),
     recipient: feeRecipient(),
     recipients: { evm: feeRecipient('evm'), utxo: feeRecipient('utxo'), solana: feeRecipient('solana'), tron: feeRecipient('tron') }
   }))
@@ -404,6 +435,8 @@ export function registerIpc(runtime: Runtime): void {
     void connections.walletConnect.resume()
     touch()
     broadcast(runtime, 'app:unlocked')
+    // Once a day, look for networks the wallets have started using.
+    if (Date.now() - store.lastDiscoveryAt > DISCOVERY_EVERY_MS) setTimeout(() => void scanNetworks(runtime), 5_000).unref?.()
     return status(runtime)
   })
 
@@ -464,7 +497,17 @@ export function registerIpc(runtime: Runtime): void {
       store.settings.enabledChains
     )
     broadcast(runtime, 'portfolio:invalidate')
+    if ((wallet.family ?? 'evm') === 'evm') void scanNetworks(runtime, [wallet.id])
     return wallet
+  })
+
+  // Every EVM network, once, for every wallet: turns on the ones in use.
+  handle('networks:scan', async () => {
+    requireUnlocked(runtime)
+    touch()
+    const result = await scanNetworks(runtime)
+    if (!result) throw new InputError('The scan couldn’t run. Try again.')
+    return { found: result.found.map((f) => f.chainId), scanned: result.scanned, unreachable: result.unreachable }
   })
 
   handle('wallets:remove', (walletId) => {
@@ -540,6 +583,12 @@ export function registerIpc(runtime: Runtime): void {
   })
 
   // ---- portfolio ---------------------------------------------------------
+  // Instant: what was last seen, for the moment the app unlocks.
+  handle('portfolio:cached', (range): Portfolio => {
+    requireUnlocked(runtime)
+    return loadCachedPortfolio(store, RANGES.has(range as HistoryRange) ? (range as HistoryRange) : '24h')
+  })
+
   handle('portfolio:load', async (range): Promise<Portfolio> => {
     requireUnlocked(runtime)
     const r = RANGES.has(range as HistoryRange) ? (range as HistoryRange) : '24h'
@@ -575,14 +624,14 @@ export function registerIpc(runtime: Runtime): void {
   handle('send:routes', async (symbol, amount) => {
     requireUnlocked(runtime)
     // Include the fee, so a wallet that can cover the amount but not the fee isn't shown as enough.
-    const bps = currentFeeBps()
+    const bps = feesEnabled() ? FEE_BPS : 0
     return routesForSymbol(store, sender, runtime.lastBalances, str(symbol, 16, 'symbol'), (Number(amount) || 0) * (1 + bps / 10_000))
   })
 
   handle('send:quote', (input) => {
     requireUnlocked(runtime)
     touch()
-    return quoteTransfer(store, store.settings, transferInput(input))
+    return quoteTransfer(store, store.settings, transferInput(input), sender)
   })
 
   handle('send:execute', async (input) => {

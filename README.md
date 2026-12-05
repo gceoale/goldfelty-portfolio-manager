@@ -89,14 +89,19 @@ and a wallet signature proving it's you) or turn on **Share my portfolio total**
 
 ## Fee
 
-Goldfelty takes a fixed 0.5% fee on tokens sent through it, paid on top of the
-amount sent. On Bitcoin and Solana it's part of the same transaction; elsewhere
-it's a second transaction. Either way the wallet asks the user to approve it.
-Viewing, tracking and receiving are free.
+Goldfelty takes a fee on tokens sent through it, paid on top of the amount sent:
+0.5% of the first $10,000 of a send, 0.3% of the rest, and never more than $150.
+The dollar value comes from the price feed; a token without a price pays nothing,
+so the cap always holds. On Bitcoin and Solana, and with EVM wallets that support
+EIP-5792 batched calls, the fee rides in the same approval; elsewhere it's a
+second transaction. Either way the wallet asks the user to approve it. Viewing,
+tracking and receiving are free. Test networks are free.
 
-The rate is a constant in [`src/shared/fees.ts`](src/shared/fees.ts). Nothing is
-fetched to decide it, so no server can raise it. Changing it takes a new release,
-and the Terms promise that any change is announced there first.
+The schedule is constants in [`src/shared/fees.ts`](src/shared/fees.ts). Nothing
+is fetched to decide it, so no server can raise it. The send screen sends back
+the exact fee it showed, and the app never charges more than that. Changing the
+schedule takes a new release, and the Terms promise that any change is announced
+there first.
 [`site/fees.json`](site/fees.json) stays at 0.5% only for version 1.1, which read
 its rate from there.
 

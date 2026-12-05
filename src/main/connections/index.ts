@@ -53,6 +53,7 @@ export class ConnectionManager {
   readonly walletConnect: WalletConnectService
   private store: ConnectionStore | null = null
   private readonly listeners = new Set<() => void>()
+  private readonly batchSupport = new Map<string, { ok: boolean; at: number }>()
 
   private readonly openUrl: (url: string) => Promise<void>
 
@@ -348,6 +349,67 @@ export class ConnectionManager {
       throw new WalletRequestError('The wallet returned something that isn’t a transaction hash.', 'BAD_HASH')
     }
     return hash
+  }
+
+  /** Whether the wallet can put several calls in one atomic approval on `chainId` (EIP-5792). Cached briefly. */
+  async canBatch(connectionId: string, chainId: number, from: string): Promise<boolean> {
+    const key = `${connectionId}|${chainId}|${from.toLowerCase()}`
+    const hit = this.batchSupport.get(key)
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.ok
+    const hex = `0x${chainId.toString(16)}`
+    let ok = false
+    try {
+      // No prompt: getCapabilities only reads. Bounded so a slow wallet can't stall a quote.
+      const caps = (await Promise.race([
+        this.request(connectionId, 'wallet_getCapabilities', [from, [hex]], chainId),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5_000).unref?.())
+      ])) as Record<string, { atomic?: { status?: string }; atomicBatch?: { supported?: boolean } }> | null
+      const entry = caps?.[hex] ?? caps?.[String(chainId)]
+      ok = entry?.atomic?.status === 'supported' || entry?.atomic?.status === 'ready' || entry?.atomicBatch?.supported === true
+    } catch {
+      ok = false
+    }
+    this.batchSupport.set(key, { ok, at: Date.now() })
+    return ok
+  }
+
+  /**
+   * Send several calls as one atomic batch (EIP-5792), approved once in the
+   * wallet. Resolves with the transaction hash once the wallet reports it.
+   */
+  async sendCalls(
+    connectionId: string,
+    chainId: number,
+    from: string,
+    calls: Array<{ to: string; value?: string; data?: string }>
+  ): Promise<string> {
+    await this.ensureChain(connectionId, chainId)
+    const hex = `0x${chainId.toString(16)}`
+    const sent = await this.request(
+      connectionId,
+      'wallet_sendCalls',
+      [{ version: '2.0.0', chainId: hex, from, atomicRequired: true, calls: calls.map((c) => ({ to: c.to, value: c.value ?? '0x0', data: c.data ?? '0x' })) }],
+      chainId
+    )
+    const id = typeof sent === 'string' ? sent : (sent as { id?: unknown } | null)?.id
+    if (typeof id !== 'string' || !id) throw new WalletRequestError('The wallet didn’t return an id for the batch.', 'BAD_BATCH')
+
+    const deadline = Date.now() + 10 * 60_000
+    while (Date.now() < deadline) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 2_000).unref?.())
+      type CallsStatus = { status?: number | string; receipts?: Array<{ transactionHash?: string; status?: string }> }
+      let status: CallsStatus | null
+      try {
+        status = (await this.request(connectionId, 'wallet_getCallsStatus', [id], chainId)) as CallsStatus | null
+      } catch {
+        continue
+      }
+      const code = typeof status?.status === 'number' ? status.status : status?.status === 'CONFIRMED' ? 200 : 100
+      if (code >= 400) throw new WalletRequestError('The wallet reported that the transfer failed. Nothing was sent.', 'BATCH_FAILED')
+      const hash = status?.receipts?.find((r) => typeof r.transactionHash === 'string')?.transactionHash
+      if (hash && /^0x[0-9a-fA-F]{64}$/.test(hash)) return hash
+    }
+    throw new WalletRequestError('The wallet accepted the transfer but hasn’t reported its transaction yet. Check its activity list.', 'BATCH_PENDING')
   }
 
   /** personal_sign over UTF-8 text, sent hex-encoded so every wallet agrees on the bytes. */

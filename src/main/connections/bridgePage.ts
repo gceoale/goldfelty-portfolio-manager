@@ -456,6 +456,7 @@ export const BRIDGE_PAGE = String.raw`<!doctype html>
   var LABELS = {
     eth_requestAccounts: 'Approve connection',
     eth_sendTransaction: 'Approve transfer',
+    wallet_sendCalls: 'Approve transfer',
     personal_sign: 'Approve signature',
     wallet_switchEthereumChain: 'Approve network switch',
     wallet_addEthereumChain: 'Approve new network',

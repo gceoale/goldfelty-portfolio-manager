@@ -29,7 +29,7 @@ export const DEMOS = {
     after: [8, 60, 520, 230],
   },
   send: {
-    about: 'Sending ETH: the review lists the network fee and Goldfelty’s 0.5% fee before anything is sent; click Send; it’s on its way.',
+    about: 'Sending ETH: the review lists the network fee and Goldfelty’s fee (0.5%, less on big sends, max $150) before anything is sent; click Send; it’s on its way.',
     from: 'send-review',
     to: 'sent',
     focus: [920, 60, 310, 440],

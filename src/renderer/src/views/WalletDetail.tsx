@@ -125,10 +125,14 @@ export function WalletDetail({ id }: { id: string }): JSX.Element {
           </Row>
         </Group>
 
-        <Group title="Networks" footer="Goldfelty reads balances on these networks for this wallet.">
+        <Group
+          title="Networks"
+          footer="Goldfelty reads balances on these networks for this wallet. Settings > Networks finds the ones it uses among all 100+."
+        >
           {chains
             .filter((c) => c.family === (wallet.family ?? 'evm') && (c.family !== 'evm' || settings?.enabledChains.includes(c.id)))
             .filter((c) => c.family === 'evm' || wallet.chainIds.includes(c.id))
+            .sort((a, b) => Number(wallet.chainIds.includes(b.id)) - Number(wallet.chainIds.includes(a.id)))
             .map((c) => (
               <Row key={c.id} label={c.name}>
                 <input

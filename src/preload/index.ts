@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  FeeInfo,
   Account,
   AccountApiStatus,
   AppStatus,
@@ -62,7 +63,7 @@ const api = {
     openExternal: (url: string) => call<boolean>('app:openExternal', url),
     copy: (text: string) => call<boolean>('app:copy', text),
     reference: () => call<{ chains: Chain[]; tokens: TokenDef[]; registry: RegistryWallet[]; maxWallets: number }>('app:reference'),
-    feeInfo: () => call<{ enabled: boolean; bps: number; recipient: string | null }>('app:feeInfo'),
+    feeInfo: () => call<FeeInfo>('app:feeInfo'),
     dismissUpgradeNotice: () => call<boolean>('app:dismissUpgradeNotice'),
     showBackup: () => call<boolean>('app:showBackup')
   },
@@ -114,14 +115,16 @@ const api = {
   },
   portfolio: {
     load: (range: HistoryRange) => call<Portfolio>('portfolio:load', range),
+    /** Last known figures, without touching the network. */
+    cached: (range: HistoryRange) => call<Portfolio>('portfolio:cached', range),
     transfers: () => call<TransferRecord[]>('portfolio:transfers')
   },
   send: {
     assets: () => call<SendableAsset[]>('send:assets'),
     routes: (symbol: string, amount?: number) => call<RouteOption[]>('send:routes', symbol, amount),
     quote: (input: { walletId: string; tokenKey: string; to: string; amount: string }) => call<SendQuote>('send:quote', input),
-    /** `feeBps` is the rate shown on the review screen; the main process refuses to charge more. */
-    execute: (input: { walletId: string; tokenKey: string; to: string; amount: string; feeBps: number }) => call<SendResult>('send:execute', input)
+    /** `feeUnits` is the fee the review screen showed, in base units; the main process never charges more. */
+    execute: (input: { walletId: string; tokenKey: string; to: string; amount: string; feeUnits: string }) => call<SendResult>('send:execute', input)
   },
   receive: {
     assets: () => call<ReceivableAsset[]>('receive:assets'),
@@ -134,6 +137,8 @@ const api = {
     probeChain: (chainId: number) =>
       call<{ ok: boolean; blockNumber?: number; latencyMs?: number; error?: string }>('settings:probeChain', chainId),
     resetData: (password: string) => call<boolean>('settings:resetData', password),
+    /** Look on every network for the wallets' funds and history, and turn on the ones in use. */
+    scanNetworks: () => call<{ found: number[]; scanned: number; unreachable: number[] }>('networks:scan'),
     dataFolder: () => call<boolean>('settings:dataFolder')
   },
   events: {

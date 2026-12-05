@@ -236,19 +236,78 @@ function Networks({ settings, update }: { settings: SettingsT; update: (p: Parti
   const { chains, run } = useApp()
   const [rpc, setRpc] = useState<Record<number, string>>({ ...settings.customRpc })
   const [probe, setProbe] = useState<Record<number, string>>({})
+  const [query, setQuery] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const [scan, setScan] = useState<{ busy: boolean; text: string | null }>({ busy: false, text: null })
   const test = async (id: number): Promise<void> => {
     setProbe((p) => ({ ...p, [id]: 'Checking…' }))
     const r = await run(api.settings.probeChain(id), null)
     setProbe((p) => ({ ...p, [id]: r?.ok ? `Block ${r.blockNumber}, ${r.latencyMs} ms` : `No answer${r?.error ? `: ${r.error}` : ''}` }))
   }
+  const findMine = async (): Promise<void> => {
+    setScan({ busy: true, text: null })
+    const r = await run(api.settings.scanNetworks(), null)
+    const names = (r?.found ?? []).map((id) => chains.find((c) => c.id === id)?.name).filter(Boolean)
+    setScan({
+      busy: false,
+      text: !r
+        ? null
+        : names.length
+          ? `Turned on ${names.join(', ')}.`
+          : `Checked ${r.scanned} networks. Nothing new${r.unreachable.length ? `; ${r.unreachable.length} didn’t answer and will be tried again tomorrow` : ''}.`
+    })
+  }
+
+  const evmCount = chains.filter((c) => c.family === 'evm').length
+  const q = query.trim().toLowerCase()
+  const isOn = (c: (typeof chains)[number]): boolean => c.family !== 'evm' || settings.enabledChains.includes(c.id)
+  const visible = chains
+    .filter((c) => (q ? c.name.toLowerCase().includes(q) || c.nativeSymbol.toLowerCase() === q || String(c.id) === q : showAll || isOn(c)))
+    .sort((a, b) => Number(isOn(b)) - Number(isOn(a)))
+
   return (
-    <Group title="Networks" footer="Custom endpoints must be https://, or http:// on this computer. They’re tried before the built-in ones.">
-      {chains.map((c) => {
+    <Group
+      title={`Networks (${chains.length})`}
+      footer="Custom endpoints must be https://, or http:// on this computer. They’re tried before the built-in ones."
+    >
+      <Row
+        label="Find my networks"
+        detail={scan.text ?? `Checks all ${evmCount} EVM networks for your wallets’ balances and history, and turns on the ones you use. It also runs once a day.`}
+      >
+        <Button small busy={scan.busy} onClick={() => void findMine()}>
+          Scan now
+        </Button>
+      </Row>
+      <Row label="Search">
+        <TextInput
+          className="input-small"
+          placeholder="Name, symbol or chain id"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search networks"
+        />
+        {!q ? (
+          <Button small onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Show only on' : `Show all ${chains.length}`}
+          </Button>
+        ) : null}
+      </Row>
+      {visible.length === 0 ? <Row label="No networks match." /> : null}
+      {visible.map((c) => {
         const evm = c.family === 'evm'
         // Other chains are always on: their wallets are only ever on that chain.
-        const on = !evm || settings.enabledChains.includes(c.id)
+        const on = isOn(c)
         return (
-          <Row key={c.id} label={c.name} detail={probe[c.id] ?? (c.testnet ? 'Test network' : !c.canSend ? 'Balances only' : undefined)}>
+          <Row
+            key={c.id}
+            label={
+              <span className="chain-label">
+                <span className="dot" style={{ background: c.color }} aria-hidden />
+                {c.name}
+              </span>
+            }
+            detail={probe[c.id] ?? (c.testnet ? 'Test network' : !c.canSend ? 'Balances only' : `${c.nativeSymbol}${evm ? ` · chain ${c.id}` : ''}`)}
+          >
             {on ? (
               <>
                 <TextInput
@@ -290,13 +349,13 @@ function FeesSection(): JSX.Element {
         label="Goldfelty fee"
         detail={
           fee?.enabled
-            ? `${formatFeeRate(fee.bps)} of each token you send through Goldfelty, on networks where it applies. It is shown before every send and approved in your wallet: inside the same transaction on Bitcoin and Solana, as its own transaction elsewhere.`
+            ? `${fee.schedule[0].toUpperCase()}${fee.schedule.slice(1)}, worked out from the dollar value of each send. It's shown before every send and approved in your wallet, in one approval wherever the wallet allows. Testnets are free.`
             : 'This build charges no fee.'
         }
       >
-        <strong>{fee?.enabled ? formatFeeRate(fee.bps) : '0%'}</strong>
+        <strong>{fee?.enabled ? `${formatFeeRate(fee.maxBps * 100)}–${formatFeeRate((fee.tiers[fee.tiers.length - 1]?.bps ?? 0) * 100)}` : '0%'}</strong>
       </Row>
-      <Row label="Terms of Service" detail="The fee is a fixed 0.5%, built into the app.">
+      <Row label="Terms of Service" detail={`The fee schedule is built into the app; nothing outside it can raise it. Max $${fee?.capUsd ?? 150} per send.`}>
         <Button small onClick={() => void api.app.openExternal(TERMS_URL)}>
           Read
         </Button>

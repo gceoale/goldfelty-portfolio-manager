@@ -59,7 +59,8 @@ batch of drafts will use it.
 ## Price
 
 - Free to download, view, track and receive. No ads, no subscription.
-- A fixed 0.5% fee applies only to tokens you send through Goldfelty. It's shown
+- A fee applies only to tokens you send through Goldfelty: 0.5% of the first
+  $10,000, 0.3% above that, never more than $150 per send. It's shown
   before you send and your wallet asks you to approve it.
 
 ## Things posts must not claim

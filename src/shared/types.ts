@@ -135,6 +135,21 @@ export interface Chain {
   canSend: boolean
 }
 
+/** An EVM network as listed in shared/evmChains.ts, before the defaults are filled in. */
+export interface EvmChainSeed {
+  id: number
+  key: string
+  name: string
+  nativeSymbol: string
+  nativeName: string
+  decimals: number
+  /** CoinGecko id of the native coin. */
+  priceId: string
+  explorer: string
+  color: string
+  rpcUrls: string[]
+}
+
 export interface TokenDef {
   /** `${chainId}:${address|native}` — unique across the app. */
   key: string
@@ -199,6 +214,8 @@ export interface Portfolio {
   history: PortfolioSnapshot[]
   updatedAt: number
   degraded: boolean
+  /** Last known figures from this computer, shown while a refresh runs. */
+  cached?: boolean
 }
 
 export type HistoryRange = '24h' | '7d' | '30d' | '1y' | 'all'
@@ -298,15 +315,28 @@ export interface SendQuote {
   totalValue: number
   /** Goldfelty's fee, when one applies. Shown before anything is sent. */
   fee: QuotedFee | null
+  /**
+   * How the wallet will be asked: 'one' when the transfer and fee go in a
+   * single approval (Bitcoin, Solana, and EVM wallets that batch calls),
+   * 'two' when the fee is its own transaction afterwards.
+   */
+  approvals: 'one' | 'two'
   warnings: string[]
 }
 
 export interface QuotedFee {
-  /** Basis points: 50 is 0.5%. Sent back with the transfer to pin the rate. */
-  bps: number
+  /** Effective rate in parts per million: 5000 is 0.5%. */
+  ppm: number
+  /** The fee in base units. Sent back with the transfer: nothing more is ever charged. */
+  units: string
   amount: number
   symbol: string
+  /** In the display currency. */
   value: number
+  /** In USD, which the schedule and its cap are set in. */
+  usd: number
+  /** True when the $150 cap is what set the fee. */
+  capped: boolean
   recipient: string
 }
 
@@ -390,3 +420,16 @@ export interface PendingConnection {
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; code?: string }
+
+/** Whether this build charges a send fee, and on what schedule. */
+export interface FeeInfo {
+  enabled: boolean
+  /** The highest marginal rate, in basis points. */
+  maxBps: number
+  tiers: Array<{ upToUsd: number | null; bps: number }>
+  capUsd: number
+  /** The schedule in a sentence. */
+  schedule: string
+  recipient: string | null
+  recipients: Record<'evm' | 'utxo' | 'solana' | 'tron', string | null>
+}

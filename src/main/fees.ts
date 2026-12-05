@@ -1,14 +1,16 @@
-import { getAddress, isAddress } from 'ethers'
-import { FEE_BPS, FEE_CHAIN_IDS, feeUnits } from '../shared/fees.ts'
+import { formatUnits, getAddress, isAddress } from 'ethers'
+import { feeRatePpm, feeUnits, feeUsd } from '../shared/fees.ts'
 import { CHAIN_BY_ID, chainsOfFamily } from '../shared/chains.ts'
 import { sameAddress, validateFor } from './addresses.ts'
 import type { ChainFamily, TokenDef } from '../shared/types.ts'
 
 /**
- * Where the send fee goes, and at what rate.
+ * Where the send fee goes, and how much it is.
  *
- * The rate is a fixed 0.5% (FEE_BPS), set in the app itself. Nothing is
- * fetched to decide it, so no server, including goldfelty.com, can raise it.
+ * The schedule (shared/fees.ts) is built into the app. Nothing is fetched to
+ * decide it, so no server, including goldfelty.com, can raise it. The only
+ * outside input is the token's USD price, which can only lower the rate as a
+ * send gets bigger, and the $150 cap holds whatever it says.
  *
  * The recipients are fixed when the app is built (the GOLDFELTY_FEE_ADDRESS
  * repository variables: one for EVM networks, and _BTC, _SOL and _TRX for
@@ -56,35 +58,45 @@ export function setFeeRecipientForTests(address: string | null | undefined, fami
   else overrides.set(family, address)
 }
 
-/** The rate in basis points: the fixed 0.5%, or 0 when this build has no fee address. */
-export function currentFeeBps(): number {
-  return feesEnabled() ? FEE_BPS : 0
-}
-
 export interface FeePlan {
-  bps: number
+  /** Effective rate, in parts per million. */
+  ppm: number
   recipient: string
   units: bigint
+  /** The fee's value in USD, at the price it was worked out with. */
+  usd: number
 }
 
 /**
- * The fee for sending `units` of `token` from `from`, or null when none is
- * charged: no fee address in this build, a 0% rate, a network the fee wallet
- * doesn't support, an amount too small to carry a fee, or the owner sending
- * from the fee address itself.
+ * The fee for sending `units` of `token` from `from`, worth `usdPrice` per
+ * token, or null when none is charged: no fee address for this chain family in
+ * this build, a testnet, a token with no price, an amount too small to carry a
+ * fee, or the owner sending from the fee address itself.
  */
-export function planFee(token: TokenDef, units: bigint, from: string, bps: number): FeePlan | null {
+export function planFee(token: TokenDef, units: bigint, from: string, usdPrice: number): FeePlan | null {
   const chain = CHAIN_BY_ID.get(token.chainId)
-  if (!chain || bps <= 0) return null
-  if (!FEE_CHAIN_IDS.has(token.chainId)) return null
+  if (!chain || chain.testnet || !chain.canSend) return null
+  if (!Number.isFinite(usdPrice) || usdPrice <= 0) return null
   const recipient = feeRecipient(chain.family)
   if (!recipient) return null
   if (sameAddress(chain.family, from, recipient)) return null
-  const fee = feeUnits(units, bps)
+  const valueUsd = Number(formatUnits(units, token.decimals)) * usdPrice
+  const ppm = feeRatePpm(valueUsd)
+  const fee = feeUnits(units, ppm)
   if (fee <= 0n) return null
   // A Bitcoin output this small is "dust" and the network won't relay it.
   if (chain.family === 'utxo' && fee < BTC_DUST) return null
-  return { bps, recipient, units: fee }
+  return { ppm, recipient, units: fee, usd: Math.min(feeUsd(valueUsd), Number(formatUnits(fee, token.decimals)) * usdPrice) }
+}
+
+/**
+ * Never charge more than the review screen showed. `shown` is the fee in base
+ * units from the quote; if prices moved since, the lower of the two is charged.
+ */
+export function limitToShown(plan: FeePlan | null, shown: bigint): FeePlan | null {
+  if (!plan || shown <= 0n) return null
+  if (plan.units <= shown) return plan
+  return { ...plan, units: shown, usd: (plan.usd * Number(shown)) / Number(plan.units) }
 }
 
 /** The smallest Bitcoin output the network relays, in satoshis. */

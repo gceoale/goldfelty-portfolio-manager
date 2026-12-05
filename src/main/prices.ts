@@ -23,17 +23,19 @@ interface CoinGeckoResponse {
 export async function fetchPrices(
   ids: string[],
   settings: Settings,
-  store: Store
+  store: Store,
+  /** Price in this currency instead of the display currency, e.g. 'usd' for fees. */
+  inCurrency?: string
 ): Promise<Record<string, PriceQuote>> {
-  const currency = settings.currency.toLowerCase()
+  const currency = (inCurrency ?? settings.currency).toLowerCase()
   const unique = [...new Set(ids)].filter(Boolean).sort()
   const out: Record<string, PriceQuote> = {}
   if (unique.length === 0) return out
 
   const now = Date.now()
   const missing = unique.filter((id) => {
-    const hit = memory.get(id)
-    if (hit && hit.currency === currency && now - hit.at < MEMORY_TTL_MS) {
+    const hit = memory.get(`${currency}|${id}`)
+    if (hit && now - hit.at < MEMORY_TTL_MS) {
       out[id] = { price: hit.price, change24h: hit.change24h, stale: false }
       return false
     }
@@ -67,24 +69,25 @@ export async function fetchPrices(
       const entry = payload[id]
       const price = entry?.[currency]
       if (typeof price !== 'number') {
-        applyCached(id, out, store)
+        applyCached(id, currency, out, store)
         continue
       }
       const change24h = entry[`${currency}_24h_change`] ?? 0
       out[id] = { price, change24h, stale: false }
-      memory.set(id, { price, change24h, at: now, currency })
+      memory.set(`${currency}|${id}`, { price, change24h, at: now, currency })
       persist[id] = { price, change24h }
     }
-    if (Object.keys(persist).length > 0) store.cachePrices(persist)
+    if (Object.keys(persist).length > 0) store.cachePrices(persist, currency)
   } catch {
-    for (const id of missing) applyCached(id, out, store)
+    for (const id of missing) applyCached(id, currency, out, store)
   }
 
   return out
 }
 
-function applyCached(id: string, out: Record<string, PriceQuote>, store: Store): void {
-  const cached = store.cachedPrices()[id]
+function applyCached(id: string, currency: string, out: Record<string, PriceQuote>, store: Store): void {
+  // Cached prices are kept per currency, so a fallback never shows euros as dollars.
+  const cached = store.cachedPrices()[`${currency}:${id}`]
   out[id] = cached
     ? { price: cached.price, change24h: cached.change24h, stale: true }
     : { price: 0, change24h: 0, stale: true }

@@ -87,7 +87,9 @@ export function Overview(): JSX.Element {
               </div>
             </div>
 
-            {portfolio?.degraded ? (
+            {portfolio?.cached ? (
+              <Notice>Showing your last balances while Goldfelty checks the networks…</Notice>
+            ) : portfolio?.degraded ? (
               <Notice>Some networks or prices didn’t answer, so a few figures are from the last successful refresh.</Notice>
             ) : null}
 
