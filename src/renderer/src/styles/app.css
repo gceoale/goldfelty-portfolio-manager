@@ -2000,3 +2000,14 @@ select.input {
 .pin-pad button:hover {
   background: var(--bg-hover);
 }
+
+.ens-name {
+  display: block;
+  font-family: var(--font);
+  margin-bottom: 2px;
+}
+
+.section-tools {
+  display: inline-flex;
+  gap: 14px;
+}

@@ -1,4 +1,5 @@
-import { BrowserWindow, app, clipboard, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { isAddress } from 'ethers'
 import type { Store } from './store.ts'
@@ -31,6 +32,9 @@ import { WALLET_REGISTRY } from '../shared/walletRegistry.ts'
 import { canSign } from '../shared/types.ts'
 import { reportDue } from './sharing.ts'
 import { setTrezorPrompt } from './hardware/trezor.ts'
+import { isEnsName, resolveEns } from './ens.ts'
+import { activityCsv, holdingsCsv } from './exporter.ts'
+import { addAlert, checkAlerts, removeAlert } from './alerts.ts'
 import { DISCOVERY_EVERY_MS, discoverChains, discoveryRunning, type DiscoveryResult } from './discovery.ts'
 import type { AppStatus, Balance, HistoryRange, Portfolio, Result, Wallet, WalletConnection } from '../shared/types.ts'
 
@@ -105,7 +109,7 @@ function transferInput(value: unknown): { walletId: string; tokenKey: string; to
   return {
     walletId: id(v.walletId),
     tokenKey,
-    to: str(v.to, 64, 'address').trim(),
+    to: str(v.to, 255, 'address').trim(),
     amount: str(v.amount, 80, 'amount').trim(),
     // The fee in base units, as the review screen showed it. Digits only.
     feeUnits: /^\d{1,78}$/.test(String(v.feeUnits ?? '0')) ? String(v.feeUnits ?? '0') : '0'
@@ -486,15 +490,19 @@ export function registerIpc(runtime: Runtime): void {
     return updated
   })
 
-  handle('wallets:track', (input) => {
+  handle('wallets:track', async (input) => {
     requireUnlocked(runtime)
     touch()
     const v = (input ?? {}) as Record<string, unknown>
+    // An ENS name is looked up once; the wallet tracks the address, named after it.
+    const typed = str(v.address, 255, 'address').trim()
+    const ens = isEnsName(typed) ? typed.toLowerCase() : null
+    const address = ens ? await resolveEns(ens, store.settings) : typed
     const wallet = trackAddress(
       store,
       {
-        address: str(v.address, 64, 'address'),
-        label: v.label === undefined ? undefined : str(v.label, 48, 'name'),
+        address,
+        label: v.label === undefined || v.label === '' ? (ens ?? undefined) : str(v.label, 48, 'name'),
         providerId: v.providerId == null ? null : str(v.providerId, 64, 'wallet')
       },
       store.settings.enabledChains
@@ -650,7 +658,51 @@ export function registerIpc(runtime: Runtime): void {
     runtime.lastBalances = portfolio.balances
     store.flush()
     maybeReport(runtime, portfolio.total, portfolio.degraded)
+    void checkAlerts(store, store.settings, (alert, price) => {
+      const level = new Intl.NumberFormat('en-US', { style: 'currency', currency: alert.currency }).format(alert.price)
+      const now = new Intl.NumberFormat('en-US', { style: 'currency', currency: alert.currency }).format(price)
+      if (Notification.isSupported()) {
+        new Notification({ title: `${alert.symbol} is ${alert.direction} ${level}`, body: `It’s at ${now} now.`, silent: false }).show()
+      }
+    })
+      .then((fired) => fired.length && broadcast(runtime, 'alerts:changed'))
+      .catch(() => undefined)
     return portfolio
+  })
+
+  // ---- price alerts --------------------------------------------------------
+  handle('alerts:list', () => {
+    requireUnlocked(runtime)
+    return store.alerts
+  })
+  handle('alerts:add', (input) => {
+    requireUnlocked(runtime)
+    touch()
+    const v = (input ?? {}) as Record<string, unknown>
+    try {
+      return addAlert(store, { symbol: v.symbol, direction: v.direction, price: v.price })
+    } catch (error) {
+      throw new InputError((error as Error).message)
+    }
+  })
+  handle('alerts:remove', (alertId) => {
+    requireUnlocked(runtime)
+    removeAlert(store, id(alertId))
+    return true
+  })
+
+  // A CSV for spreadsheets and tax tools, saved where the user picks.
+  handle('export:csv', async (kind) => {
+    requireUnlocked(runtime)
+    touch()
+    if (kind !== 'holdings' && kind !== 'activity') throw new InputError('Unknown export.')
+    const day = new Date().toISOString().slice(0, 10)
+    const win = runtime.window()
+    const options = { defaultPath: `goldfelty-${kind}-${day}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] }
+    const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return false
+    await writeFile(picked.filePath, kind === 'holdings' ? holdingsCsv(store) : activityCsv(store), { encoding: 'utf8', mode: 0o600 })
+    return true
   })
 
   handle('portfolio:transfers', () => {

@@ -173,7 +173,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
             )}
           </Field>
 
-          <Field label="To" htmlFor="send-to" hint="Paste the full address and check it character by character.">
+          <Field label="To" htmlFor="send-to" hint={family === 'evm' ? 'Paste the full address, or an ENS name like name.eth. Check it character by character.' : 'Paste the full address and check it character by character.'}>
             <TextInput id="send-to" mono placeholder={PLACEHOLDER[family] ?? '0x…'} value={to} onChange={(e) => setTo(e.target.value.trim())} />
             {ownAddresses.length > 0 ? (
               <select
@@ -232,7 +232,10 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
                   {quote.totalValue ? <span className="muted">{money(quote.totalValue, currency)}</span> : null}
                 </dd>
                 <dt>To</dt>
-                <dd className="mono wrap">{quote.to}</dd>
+                <dd className="mono wrap">
+                  {quote.toName ? <strong className="ens-name">{quote.toName}</strong> : null}
+                  {quote.to}
+                </dd>
                 <dt>From</dt>
                 <dd>
                   {quote.walletLabel} <span className="muted">on {quote.chainName}</span>
@@ -351,7 +354,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
 const PLACEHOLDER: Record<string, string> = { evm: '0x…', utxo: 'bc1…', solana: 'Solana address', tron: 'T…' }
 
 function looksLikeAddress(family: string, text: string): boolean {
-  if (family === 'evm') return /^0x[0-9a-fA-F]{40}$/.test(text)
+  if (family === 'evm') return /^0x[0-9a-fA-F]{40}$/.test(text) || /^(?:[a-z0-9-]+\.)+eth$/i.test(text)
   return /^[0-9A-Za-z]{25,90}$/.test(text)
 }
 

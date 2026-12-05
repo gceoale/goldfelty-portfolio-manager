@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   FeeInfo,
+  PriceAlert,
   Account,
   AccountApiStatus,
   AppStatus,
@@ -45,7 +46,8 @@ const EVENTS = new Set([
   'connections:approved',
   'connections:failed',
   'updates:changed',
-  'hardware:pin'
+  'hardware:pin',
+  'alerts:changed'
 ])
 
 function on(channel: string, listener: (payload: unknown) => void): Unsubscribe {
@@ -103,6 +105,11 @@ const api = {
     /** Read-only: for wallets like Exodus that can't connect. */
     track: (input: { address: string; label?: string; providerId?: string | null }) => call<Wallet>('wallets:track', input)
   },
+  alerts: {
+    list: () => call<PriceAlert[]>('alerts:list'),
+    add: (input: { symbol: string; direction: 'above' | 'below'; price: number }) => call<PriceAlert>('alerts:add', input),
+    remove: (id: string) => call<boolean>('alerts:remove', id)
+  },
   hardware: {
     /** Five addresses from a plugged-in Ledger or Trezor, starting at `start`. */
     accounts: (device: 'ledger' | 'trezor', start: number) => call<Array<{ address: string; path: string }>>('hardware:accounts', device, start),
@@ -126,6 +133,8 @@ const api = {
     load: (range: HistoryRange) => call<Portfolio>('portfolio:load', range),
     /** Last known figures, without touching the network. */
     cached: (range: HistoryRange) => call<Portfolio>('portfolio:cached', range),
+    /** Save holdings or activity as CSV; false if the user cancelled. */
+    exportCsv: (kind: 'holdings' | 'activity') => call<boolean>('export:csv', kind),
     transfers: () => call<TransferRecord[]>('portfolio:transfers')
   },
   send: {
@@ -157,6 +166,7 @@ const api = {
     onPortfolioInvalidate: (fn: () => void): Unsubscribe => on('portfolio:invalidate', () => fn()),
     onConnectionsChanged: (fn: () => void): Unsubscribe => on('connections:changed', () => fn()),
     onConnectProgress: (fn: (stage: ConnectStage) => void): Unsubscribe => on('connections:progress', (p) => fn(p as ConnectStage)),
+    onAlertsChanged: (fn: () => void): Unsubscribe => on('alerts:changed', () => fn()),
     onHardwarePin: (fn: (id: string) => void): Unsubscribe => on('hardware:pin', (p) => fn(String((p as { id?: string })?.id ?? ''))),
     onConnectionApproved: (fn: (payload: Connected) => void): Unsubscribe => on('connections:approved', (p) => fn(p as Connected)),
     onConnectionFailed: (fn: (message: string) => void): Unsubscribe =>

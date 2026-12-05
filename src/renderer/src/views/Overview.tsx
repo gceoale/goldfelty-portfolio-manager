@@ -116,13 +116,17 @@ function OverviewSkeleton(): JSX.Element {
 }
 
 export function Overview(): JSX.Element {
-  const { portfolio, settings, wallets, range, setRange, refreshing, refreshPortfolio, status, go, openConnect, transfers, run, refreshStatus, chains } = useApp()
+  const { portfolio, settings, wallets, range, setRange, refreshing, refreshPortfolio, status, go, openConnect, transfers, run, refreshStatus, chains, updateSettings } = useApp()
   const [open, setOpen] = useState<string | null>(null)
   const currency = settings?.currency ?? 'USD'
   const hidden = settings?.hideBalances ?? false
   const show = (v: number): string => (hidden ? '•••••' : money(v, currency))
   const total = portfolio?.total ?? 0
   const shownTotal = useTween(total)
+  // Dust: worth less than one unit of the display currency.
+  const hideSmall = settings?.hideSmallBalances ?? false
+  const small = (portfolio?.holdings ?? []).filter((h) => h.value < 1)
+  const holdings = (portfolio?.holdings ?? []).filter((h) => !hideSmall || h.value >= 1)
   const up = (portfolio?.change ?? 0) >= 0
   const active = wallets.filter((w) => !w.archived)
   const notice = status?.upgradeNotice
@@ -202,8 +206,20 @@ export function Overview(): JSX.Element {
 
             <ValueChart data={portfolio?.history ?? []} currency={currency} range={range} hidden={hidden} />
 
-            <h2 className="section-title">Holdings</h2>
-            {portfolio && portfolio.holdings.length > 0 ? (
+            <div className="section-head">
+              <h2 className="section-title">Holdings</h2>
+              <span className="section-tools">
+                {small.length ? (
+                  <button type="button" className="link small" onClick={() => void updateSettings({ hideSmallBalances: !hideSmall })}>
+                    {hideSmall ? `Show ${small.length} small balance${small.length === 1 ? '' : 's'}` : 'Hide small balances'}
+                  </button>
+                ) : null}
+                <button type="button" className="link small" onClick={() => void run(window.goldfelty.portfolio.exportCsv('holdings'))}>
+                  Export CSV
+                </button>
+              </span>
+            </div>
+            {portfolio && holdings.length > 0 ? (
               <table className="table holdings">
                 <thead>
                   <tr>
@@ -216,7 +232,7 @@ export function Overview(): JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {portfolio.holdings.map((h) => {
+                  {holdings.map((h) => {
                     const share = total > 0 ? (h.value / total) * 100 : 0
                     const expanded = open === h.symbol
                     return (

@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, applySettingsPatch, normaliseSettings } from './setti
 import { sameAddress } from './addresses.ts'
 import type {
   Account,
+  PriceAlert,
   Settings,
   PortfolioSnapshot,
   TransferRecord,
@@ -32,6 +33,7 @@ export interface StoreData {
   lastReportAt: number
   /** When every EVM network was last scanned for the user's wallets. */
   lastDiscoveryAt: number
+  alerts: PriceAlert[]
   wallets: Wallet[]
   connections: WalletConnection[]
   history: PortfolioSnapshot[]
@@ -47,6 +49,7 @@ const empty = (): StoreData => ({
   accountToken: null,
   lastReportAt: 0,
   lastDiscoveryAt: 0,
+  alerts: [],
   wallets: [],
   connections: [],
   history: [],
@@ -218,6 +221,16 @@ export class Store {
 
   markDiscovered(at: number): void {
     this.d.lastDiscoveryAt = at
+    this.persist()
+  }
+
+  // ---- price alerts ------------------------------------------------------
+  get alerts(): PriceAlert[] {
+    return this.d.alerts ?? []
+  }
+
+  setAlerts(alerts: PriceAlert[]): void {
+    this.d.alerts = alerts
     this.persist()
   }
 

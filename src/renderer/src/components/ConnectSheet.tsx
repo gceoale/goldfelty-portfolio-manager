@@ -507,7 +507,7 @@ function TrackForm({
           <p className="muted small">In Exodus, open Ethereum (or any network you use), choose Receive, and copy the address. One address covers every network Goldfelty tracks.</p>
         ) : null}
         <Field label="Address" htmlFor="track-address" error={error}>
-          <TextInput id="track-address" mono autoFocus placeholder="0x…, bc1…, T…, r… or a Solana address" value={address} onChange={(e) => setAddress(e.target.value.trim())} />
+          <TextInput id="track-address" mono autoFocus placeholder="0x…, name.eth, bc1…, T…, r… or a Solana address" value={address} onChange={(e) => setAddress(e.target.value.trim())} />
         </Field>
         <Field label="Name" htmlFor="track-label">
           <TextInput id="track-label" maxLength={48} value={label} onChange={(e) => setLabel(e.target.value)} />

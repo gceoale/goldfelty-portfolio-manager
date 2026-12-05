@@ -2,15 +2,19 @@ import type { JSX } from 'react'
 import type { TransferRecord } from '@shared/types.ts'
 import { txUrl } from '@shared/chains.ts'
 import { useApp } from '../state/app.tsx'
-import { Empty, Toolbar } from '../components/ui.tsx'
+import { Button, Empty, Toolbar } from '../components/ui.tsx'
 import { ExternalIcon, WarningIcon } from '../components/Icons.tsx'
 import { dateTime, money, shortAddress, tokenAmount } from '../lib/format.ts'
 
 export function Activity(): JSX.Element {
-  const { transfers } = useApp()
+  const { transfers, run } = useApp()
   return (
     <div className="page">
-      <Toolbar title="Activity" subtitle="Transfers sent from Goldfelty" />
+      <Toolbar title="Activity" subtitle="Transfers sent from Goldfelty">
+        <Button small disabled={transfers.length === 0} onClick={() => void run(window.goldfelty.portfolio.exportCsv('activity'))}>
+          Export CSV
+        </Button>
+      </Toolbar>
       <div className="page-body">
         <ActivityTable rows={transfers} />
       </div>

@@ -1,10 +1,10 @@
 import { useEffect, useState, type JSX } from 'react'
-import type { AccountApiStatus, Settings as SettingsT } from '@shared/types.ts'
+import type { AccountApiStatus, PriceAlert, Settings as SettingsT } from '@shared/types.ts'
 import { formatFeeRate } from '@shared/fees.ts'
 import { useApp } from '../state/app.tsx'
 import { useUpdates } from '../state/updates.ts'
 import { Button, Group, Row, Segmented, Spinner, StatusDot, TextInput, Toggle, Toolbar, WalletGlyph } from '../components/ui.tsx'
-import { shortAddress } from '../lib/format.ts'
+import { money, shortAddress } from '../lib/format.ts'
 
 const api = window.goldfelty
 const TERMS_URL = 'https://goldfelty.com/terms/'
@@ -44,6 +44,7 @@ export function Settings(): JSX.Element {
           </Row>
         </Group>
         <Networks settings={settings} update={updateSettings} />
+        <AlertsSection currency={settings.currency} />
         <FeesSection />
         <DataSection />
         <Updates />
@@ -344,6 +345,74 @@ function Networks({ settings, update }: { settings: SettingsT; update: (p: Parti
 }
 
 /* ---- fees and terms --------------------------------------------------------------- */
+
+/* ---- price alerts ---------------------------------------------------------------- */
+
+function AlertsSection({ currency }: { currency: SettingsT['currency'] }): JSX.Element {
+  const { tokens, portfolio, run } = useApp()
+  const [alerts, setAlerts] = useState<PriceAlert[]>([])
+  const held = (portfolio?.holdings ?? []).map((h) => h.symbol)
+  const symbols = [...new Set([...held, ...tokens.filter((t) => t.priceId).map((t) => t.symbol.toUpperCase())])]
+  const [symbol, setSymbol] = useState(held[0] ?? 'ETH')
+  const [direction, setDirection] = useState<'above' | 'below'>('above')
+  const [price, setPrice] = useState('')
+  const now = portfolio?.holdings.find((h) => h.symbol === symbol)?.price
+
+  const load = async (): Promise<void> => {
+    const r = await api.alerts.list()
+    if (r.ok) setAlerts(r.data)
+  }
+  useEffect(() => {
+    void load()
+    return api.events.onAlertsChanged(() => void load())
+  }, [])
+
+  const add = async (): Promise<void> => {
+    const r = await run(api.alerts.add({ symbol, direction, price: Number(price) }))
+    if (r) {
+      setPrice('')
+      void load()
+    }
+  }
+
+  return (
+    <Group title="Price alerts" footer="Goldfelty checks prices each time it refreshes and tells you once, with a notification, when a level is crossed.">
+      {alerts.map((a) => (
+        <Row
+          key={a.id}
+          label={`${a.symbol} ${a.direction} ${money(a.price, a.currency)}`}
+          detail={a.firedAt ? `Reached ${new Date(a.firedAt).toLocaleString()}` : 'Waiting'}
+        >
+          <Button small onClick={() => void run(api.alerts.remove(a.id)).then(() => load())}>
+            Remove
+          </Button>
+        </Row>
+      ))}
+      <Row label="New alert" detail={now ? `${symbol} is ${money(now, currency)} now.` : undefined}>
+        <select className="input-small" value={symbol} onChange={(e) => setSymbol(e.target.value)} aria-label="Asset">
+          {symbols.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <Segmented
+          label="Direction"
+          value={direction}
+          options={[
+            { value: 'above', label: 'Above' },
+            { value: 'below', label: 'Below' }
+          ]}
+          onChange={setDirection}
+        />
+        <TextInput className="input-small" inputMode="decimal" placeholder={`Price (${currency})`} value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Price" />
+        <Button small variant="primary" disabled={!(Number(price) > 0)} onClick={() => void add()}>
+          Add
+        </Button>
+      </Row>
+    </Group>
+  )
+}
 
 function FeesSection(): JSX.Element {
   const { fee } = useApp()

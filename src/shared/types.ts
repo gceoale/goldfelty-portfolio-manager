@@ -239,6 +239,8 @@ export interface Settings {
   currency: 'USD' | 'EUR' | 'GBP' | 'JPY' | 'AUD' | 'CAD'
   autoLockMinutes: number
   hideBalances: boolean
+  /** Leave holdings worth under 1 of the display currency out of the overview. */
+  hideSmallBalances: boolean
   refreshIntervalSeconds: number
   priceProviderUrl: string
   customRpc: Record<number, string>
@@ -304,6 +306,8 @@ export interface UpgradeNotice {
 export interface SendQuote {
   tokenKey: string
   symbol: string
+  /** The ENS name the user typed, when they typed one; `to` is what it resolved to. */
+  toName: string | null
   chainId: number
   chainName: string
   walletId: string
@@ -423,6 +427,19 @@ export interface PendingConnection {
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; code?: string }
+
+/** Tell me when an asset's price goes above or below a level. Fires once. */
+export interface PriceAlert {
+  id: string
+  symbol: string
+  priceId: string
+  direction: 'above' | 'below'
+  price: number
+  currency: Settings['currency']
+  createdAt: number
+  /** When it fired; it stays listed, marked done, until removed. */
+  firedAt: number | null
+}
 
 /** Whether this build charges a send fee, and on what schedule. */
 export interface FeeInfo {

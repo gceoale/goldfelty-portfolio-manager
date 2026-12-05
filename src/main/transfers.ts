@@ -9,6 +9,7 @@ import { FEE_CAP_USD } from '../shared/fees.ts'
 import { TOKEN_BY_KEY, TOKENS, getChain, txUrl } from '../shared/chains.ts'
 import { canSign } from '../shared/types.ts'
 import { sameAddress, validateFor } from './addresses.ts'
+import { isEnsName, resolveEns } from './ens.ts'
 import { otherStatus, quoteOther, sendOther, type OtherSigner } from './send/other.ts'
 import type { Balance, Chain, RouteOption, SendQuote, SendResult, Settings, TokenDef, TransferRecord, Wallet } from '../shared/types.ts'
 
@@ -148,7 +149,8 @@ function parseAmount(amount: string, token: TokenDef): bigint {
   return units
 }
 
-function parseRecipient(to: string, chain: Chain): string {
+async function parseRecipient(to: string, chain: Chain, settings: Settings): Promise<string> {
+  if (chain.family === 'evm' && isEnsName(to)) return resolveEns(to, settings)
   if (chain.family === 'evm') {
     if (!isAddress(to.trim())) throw new SendError('That address isn’t valid.', 'BAD_RECIPIENT')
     return getAddress(to.trim())
@@ -234,7 +236,7 @@ export async function quoteTransfer(
 ): Promise<SendQuote> {
   const { wallet, token } = requireSendable(store, input.walletId, input.tokenKey)
   const chain = getChain(token.chainId)
-  const to = parseRecipient(input.to, chain)
+  const to = await parseRecipient(input.to, chain, settings)
   const units = parseAmount(input.amount, token)
   const warnings: string[] = []
   let fee = planFee(token, units, wallet.address, await usdPrice(store, settings, token))
@@ -282,6 +284,7 @@ export async function quoteTransfer(
   return {
     tokenKey: token.key,
     symbol: token.symbol,
+    toName: isEnsName(input.to) ? input.to.trim().toLowerCase() : null,
     chainId: chain.id,
     chainName: chain.name,
     walletId: wallet.id,
@@ -323,7 +326,7 @@ export async function executeTransfer(
 ): Promise<SendResult> {
   const { wallet, token } = requireSendable(store, input.walletId, input.tokenKey)
   const chain = getChain(token.chainId)
-  const to = parseRecipient(input.to, chain)
+  const to = await parseRecipient(input.to, chain, settings)
   const units = parseAmount(input.amount, token)
 
   // Charge no more than the review screen showed. If prices moved since, the lower fee wins.
