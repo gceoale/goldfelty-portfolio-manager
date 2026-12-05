@@ -30,8 +30,14 @@ Standard (Phantom, Solflare, Backpack, MetaMask and more) for Solana; TronLink,
 OKX and Bitget for Tron. A wallet that does several chains is connected for all
 of them at once.
 
-**Frame**, the desktop wallet, over its local socket. Ledger, Trezor and
-GridPlus work through it.
+**Ledger and Trezor**, plugged in over USB and used directly by the app (EVM
+networks). Goldfelty reads addresses from the device, builds each
+transaction, the device shows and signs it, and the app checks the signature
+recovers to the chosen account before broadcasting. Ledger goes through
+`node-hid`, Trezor through Trezor Connect; both ship N-API binaries for every
+platform. On Linux the vendors' udev rules are needed.
+
+**Frame**, the desktop wallet, over its local socket. GridPlus works through it.
 
 **Phone wallets**, over WalletConnect. This is the only connection that uses an
 outside relay, because a phone can't reach your computer directly.
@@ -41,10 +47,19 @@ outside relay, because a phone can't reach your computer directly.
 their addresses read-only, so the balances count, and you send from the
 wallet itself.
 
-Networks: send and receive on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB
-Chain, Avalanche, Bitcoin, Solana and Tron (plus Sepolia for testing). Track
+Networks: 125 in all. Send and receive on Ethereum and 118 other EVM networks
+(Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Linea, zkSync, Scroll,
+Mantle, Sonic, HyperEVM, Monad and more; the list is in
+[`src/shared/evmChains.ts`](src/shared/evmChains.ts), each RPC checked live when
+it was added), plus Bitcoin, Solana and Tron, and Sepolia for testing. Track
 balances on Litecoin, Dogecoin and the XRP Ledger as well; no wallet for those
 offers a way for other apps to ask it to sign, so you send from the wallet.
+
+A refresh only reads the networks that are on. Goldfelty finds which ones each
+wallet uses by asking every network once for its balance, transaction count
+and known tokens, when a wallet is added, daily, and from Settings > Networks.
+Reads try a second endpoint if the first is slow, and the last known figures
+show the moment the app unlocks.
 
 On Bitcoin, Solana and Tron, Goldfelty builds the transaction itself, the
 wallet signs it, and Goldfelty checks that what came back is exactly what was
@@ -53,11 +68,15 @@ broadcasting it.
 
 ## How browser wallets connect
 
-Extensions live inside the browser, out of reach of a desktop app. Goldfelty
-serves a small page on `127.0.0.1` and opens it in your browser with a one-time
-link. The page finds every wallet installed there (EIP-6963) and passes
-requests between the app and the wallet you picked. One tab carries all of
-them. It talks to nothing but the app and the wallets in that browser.
+Extensions live inside the browser, and keep their keys in its profile, out of
+reach of a desktop app. Goldfelty serves a small connector page on `127.0.0.1`
+and opens it with a one-time link. In a Chromium browser (Chrome, Brave, Edge,
+Vivaldi, Opera) it opens as a small app window in the corner of the screen, with
+no tabs or address bar, minimised on Windows and Linux; other browsers get a
+tab. The app reopens it by itself whenever a wallet is needed, so there's
+nothing to keep open. The page finds every wallet installed there (EIP-6963)
+and passes requests between the app and the wallet you picked. It talks to
+nothing but the app and the wallets in that browser.
 
 The one-time link is swapped for an `HttpOnly` cookie on first use, so nothing
 left in your browser history can reconnect. Requests from any other site, or
@@ -73,7 +92,9 @@ through DNS rebinding, are refused.
   lookalike addresses, and afterwards checks the chain recorded what you approved.
 - **Receive**: pick the asset, then the wallet and network, and only then is the
   address shown.
-- **Activity**, a page per wallet, and **Settings**.
+- **Activity**, a page per wallet, and **Settings**, with price alerts.
+- **Export**: holdings and activity as CSV, for spreadsheets and tax tools.
+- **ENS**: send to, or track, names such as `name.eth`.
 
 `Cmd/Ctrl+1` to `4` switch pages, `Cmd/Ctrl+L` locks.
 
@@ -203,7 +224,8 @@ them to a release. Run it with a version, or push a `v*` tag.
 
 ```
 src/main/             vault, encrypted store, settings, portfolio, transfers, fees
-src/main/connections/ browser bridge, Frame, WalletConnect, and one manager over them
+src/main/connections/ browser connector, Frame, WalletConnect, and one manager over them
+src/main/hardware/    Ledger and Trezor over USB
 src/preload/          the renderer's whole API, as named verbs
 src/renderer/         the UI
 src/shared/           types, chains, tokens, the wallet registry, fee rules

@@ -1,3 +1,42 @@
+## Goldfelty 1.3.0
+
+**125 networks.** Ethereum and 118 other EVM networks, from Base, Arbitrum and
+Optimism to Linea, zkSync, Scroll, Mantle, Sonic, HyperEVM and Monad, plus
+Bitcoin, Solana and Tron. Goldfelty finds the networks your wallets use by
+itself when you add a wallet, once a day, and from Settings > Networks, where
+you can also search them all. USDC and USDT count on many more of them.
+
+**A new fee schedule.** 0.5% of the first $10,000 of a send, 0.3% of anything
+above that, and never more than $150 on one send. On the networks that already
+had a fee, no send costs more than before and big ones cost much less. The fee
+now also applies on the other main networks Goldfelty can send on, which had
+none until now; test networks stay free. If the app can't price a
+token, there's no fee on it. The review screen shows the exact fee, and the app
+never charges more than that. Wallets that can approve several payments at
+once (EIP-5792) now ask you once for the transfer and the fee together. See the
+updated [Terms](https://goldfelty.com/terms/).
+
+**Ledger and Trezor over USB.** Plug one in, pick your accounts, and send on
+any EVM network. You confirm on the device's screen; your keys never leave it.
+
+**No browser tab to look after.** Browser wallets now connect through a small
+window Goldfelty opens and manages itself, tucked in a corner. If it's closed,
+the app opens it again when it needs it.
+
+**Faster and steadier.** Your last balances show the moment you unlock, slow
+network endpoints are skipped for a backup after a couple of seconds, and a
+refresh you ask for mid-refresh is no longer dropped.
+
+**A new look.** Serif figures and titles from goldfelty.com, a gold chart, an
+allocation bar, network dots on each holding, and loading placeholders instead
+of $0.
+
+**Also new:** price alerts with desktop notifications, CSV export of holdings
+and activity for taxes, sending to and tracking ENS names such as `name.eth`,
+and hiding small balances.
+
+If you have 1.2.0 or later, the app updates itself to this version.
+
 ## Goldfelty 1.2.3
 
 **Sharing your total works reliably.** If you turned on "Share my portfolio

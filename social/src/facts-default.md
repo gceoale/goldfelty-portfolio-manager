@@ -13,7 +13,7 @@ batch of drafts will use it.
 - macOS, Windows and Linux, on ARM and Intel. Download: https://goldfelty.com
 - The code is open source (Apache-2.0):
   https://github.com/gceoale/goldfelty-portfolio-manager
-- Current version: 1.2.3. It updates itself from 1.2.0 on.
+- Current version: 1.3.0. It updates itself from 1.2.0 on.
 
 ## Wallets
 
@@ -30,15 +30,19 @@ batch of drafts will use it.
   Standard wallets (Phantom, Solflare, Backpack and more) and Tron wallets
   (TronLink, OKX, Bitget). A wallet that covers several chains connects for all
   of them at once.
-- Frame desktop wallet, and through it Ledger, Trezor and GridPlus.
+- Ledger and Trezor, plugged in over USB and used directly by the app (EVM
+  networks).
+- Frame desktop wallet, and through it GridPlus.
 - Phone wallets over WalletConnect.
 - Wallets that can't connect to other apps (for example Exodus desktop and
   mobile) can be tracked read-only by address.
 
 ## Networks
 
-- Send and receive: Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain,
-  Avalanche, Bitcoin, Solana, Tron.
+- 125 networks. Send and receive on Ethereum and 118 other EVM networks (Base,
+  Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Linea, zkSync, Scroll,
+  Mantle, Sonic, HyperEVM, Monad and more), plus Bitcoin, Solana and Tron.
+  Goldfelty finds which networks each wallet uses by itself.
 - Track balances only: Litecoin, Dogecoin, XRP Ledger.
 
 ## Safety
