@@ -73,6 +73,8 @@ export function WalletDetail({ id }: { id: string }): JSX.Element {
                       ? `Goldfelty reconnects ${wallet.providerName} when you send`
                       : wallet.kind === 'frame'
                         ? 'Open Frame to send'
+                        : wallet.kind === 'hardware'
+                          ? `Plug in your ${wallet.providerName ?? 'hardware wallet'} to send`
                         : 'Phone not connected right now'}
                 </>
               )}

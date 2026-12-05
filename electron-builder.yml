@@ -14,6 +14,11 @@ files:
 
 afterPack: scripts/afterPack.cjs
 asar: true
+# The only native modules (node-hid for Ledger, usb for Trezor) ship N-API
+# binaries for every platform and architecture, which load in any Electron.
+# Rebuilding would compile them from source for nothing, and fail on runners
+# without the system headers.
+npmRebuild: false
 electronDownload:
   cache: .cache/electron
 

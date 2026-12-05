@@ -1,7 +1,7 @@
 import { useEffect, type JSX } from 'react'
 import { useApp } from './state/app.tsx'
 import { Sidebar, NAV_PAGES } from './components/Sidebar.tsx'
-import { ConnectSheet } from './components/ConnectSheet.tsx'
+import { ConnectSheet, TrezorPin } from './components/ConnectSheet.tsx'
 import { Toasts } from './components/ui.tsx'
 import { Overview } from './views/Overview.tsx'
 import { Activity } from './views/Activity.tsx'
@@ -62,6 +62,7 @@ export function App(): JSX.Element {
           {page.name === 'settings' ? <Settings /> : null}
         </main>
         {connectOpen ? <ConnectSheet /> : null}
+        <TrezorPin />
       </div>
     )
   }

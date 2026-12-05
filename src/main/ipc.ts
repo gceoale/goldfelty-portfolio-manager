@@ -1,4 +1,6 @@
 import { BrowserWindow, app, clipboard, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { isAddress } from 'ethers'
 import type { Store } from './store.ts'
 import type { Prefs } from './prefs.ts'
 import { Vault, WeakPasswordError } from './vault.ts'
@@ -28,6 +30,7 @@ import { CHAINS, TOKENS, TOKEN_BY_KEY, getChain } from '../shared/chains.ts'
 import { WALLET_REGISTRY } from '../shared/walletRegistry.ts'
 import { canSign } from '../shared/types.ts'
 import { reportDue } from './sharing.ts'
+import { setTrezorPrompt } from './hardware/trezor.ts'
 import { DISCOVERY_EVERY_MS, discoverChains, discoveryRunning, type DiscoveryResult } from './discovery.ts'
 import type { AppStatus, Balance, HistoryRange, Portfolio, Result, Wallet, WalletConnection } from '../shared/types.ts'
 
@@ -546,6 +549,57 @@ export function registerIpc(runtime: Runtime): void {
     const list = await connections.connectBrowser(str(providerId, 120, 'wallet'), progress)
     const wallets = list.flatMap((connection) => afterConnect(runtime, connection))
     return { connection: list[0], connections: list, wallets }
+  })
+
+  // ---- hardware wallets over USB ------------------------------------------
+  const device = (value: unknown): 'ledger' | 'trezor' => {
+    if (value === 'ledger' || value === 'trezor') return value
+    throw new InputError('Unknown device.')
+  }
+
+  // A Trezor One asks for its PIN on the computer, on a keypad scrambled to match its screen.
+  const pinWaiters = new Map<string, (pin: string | null) => void>()
+  setTrezorPrompt(
+    () =>
+      new Promise((resolve) => {
+        const id = randomUUID()
+        pinWaiters.set(id, resolve)
+        broadcast(runtime, 'hardware:pin', { id })
+        setTimeout(() => pinWaiters.get(id) && (pinWaiters.delete(id), resolve(null)), 3 * 60_000).unref?.()
+      })
+  )
+  handle('hardware:answerPin', (id, pin) => {
+    const key = str(id, 64, 'request')
+    const waiter = pinWaiters.get(key)
+    pinWaiters.delete(key)
+    // Positions on the scrambled keypad, 1 to 9; never the PIN's digits themselves.
+    const value = pin === null ? null : str(pin, 50, 'PIN')
+    if (value !== null && !/^[1-9]{1,50}$/.test(value)) throw new InputError('Use the keypad.')
+    waiter?.(value)
+    return true
+  })
+
+  handle('hardware:accounts', async (which, start) => {
+    requireUnlocked(runtime)
+    touch()
+    const from = Math.max(0, Math.min(1000, Math.floor(Number(start) || 0)))
+    return connections.hardwareAccounts(device(which), from, 5)
+  })
+
+  handle('hardware:connect', (which, chosen) => {
+    requireUnlocked(runtime)
+    touch()
+    const list = Array.isArray(chosen) ? chosen.slice(0, 50) : []
+    const accounts = list.map((a) => {
+      const v = (a ?? {}) as Record<string, unknown>
+      const address = str(v.address, 64, 'address')
+      const path = str(v.path, 40, 'path')
+      if (!isAddress(address) || !/^44'\/60'\/\d{1,4}'\/0\/\d{1,4}$/.test(path)) throw new InputError('That account isn’t valid.')
+      return { address, path }
+    })
+    if (!accounts.length) throw new InputError('Choose at least one account.')
+    const connection = connections.connectHardware(device(which), accounts, store.settings.enabledChains)
+    return { connection, wallets: afterConnect(runtime, connection) }
   })
 
   handle('connections:detectFrame', () => connections.detectFrame())

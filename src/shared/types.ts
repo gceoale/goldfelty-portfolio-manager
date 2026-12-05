@@ -15,7 +15,7 @@
  * - `readonly`: an address carried over from an earlier version that nothing
  *   can sign for. Shown so balances are not hidden, never offered as a route.
  */
-export type WalletKind = 'browser' | 'frame' | 'walletconnect' | 'readonly'
+export type WalletKind = 'browser' | 'frame' | 'walletconnect' | 'hardware' | 'readonly'
 
 export function canSign(kind: WalletKind): boolean {
   return kind !== 'readonly'
@@ -49,7 +49,7 @@ export interface Wallet {
 /** A live or remembered link to a wallet application. */
 export interface WalletConnection {
   id: string
-  kind: 'browser' | 'frame' | 'walletconnect'
+  kind: 'browser' | 'frame' | 'walletconnect' | 'hardware'
   name: string
   /** Registry id, or the EIP-6963 rdns for wallets not in the registry. */
   providerId: string
@@ -72,6 +72,9 @@ export interface WalletConnection {
   topic: string | null
   /** Public keys the wallet shared, by address (Bitcoin-family wallets). */
   publicKeys?: Record<string, string>
+  /** Hardware wallets: which device, and each account's derivation path, by address. */
+  device?: 'ledger' | 'trezor'
+  paths?: Record<string, string>
 }
 
 /** A wallet the bridge page has seen announce itself in the user's browser. */

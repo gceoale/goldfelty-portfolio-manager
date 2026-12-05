@@ -57,7 +57,8 @@ export function Settings(): JSX.Element {
 
 function Connections(): JSX.Element {
   const { connections, wallets, registry, openConnect, run, notify } = useApp()
-  const kindLabel = { browser: 'Browser extension', frame: 'Desktop app', walletconnect: 'Phone, via WalletConnect' } as const
+  const kindLabel = { browser: 'Browser extension', frame: 'Desktop app', walletconnect: 'Phone, via WalletConnect',
+  hardware: 'Hardware wallet, over USB' } as const
   return (
     <Group
       title="Connected wallets"

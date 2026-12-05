@@ -1,11 +1,16 @@
 import { getAddress, isAddress } from 'ethers'
 import { BridgeClosedError, BrowserBridge, WalletRequestError } from './browserBridge.ts'
+import { HARDWARE_NAMES, type HardwareAccount, type HardwareDevice, type HardwareSigner } from '../hardware/index.ts'
+import { ledger } from '../hardware/ledger.ts'
+import { trezor } from '../hardware/trezor.ts'
+import { signAndBroadcast } from '../hardware/send.ts'
+import { providerFor } from '../rpc.ts'
 import { FrameConnector, FrameUnavailableError } from './frame.ts'
 import { WalletConnectService, wcConnectionId } from './walletconnect.ts'
 import { REGISTRY_BY_ID, FRAME_ID, providerIdFor } from '../../shared/walletRegistry.ts'
 import { CHAIN_IDS, chainsOfFamily, getChain } from '../../shared/chains.ts'
 import { validateFor } from '../addresses.ts'
-import type { ChainFamily, ConnectStage, DetectedWallet, PendingConnection, WalletConnection } from '../../shared/types.ts'
+import type { ChainFamily, ConnectStage, DetectedWallet, PendingConnection, Settings, WalletConnection } from '../../shared/types.ts'
 
 /**
  * One interface over the three ways Goldfelty reaches a wallet.
@@ -35,6 +40,8 @@ export class ChainMismatchError extends Error {
 }
 
 export interface ConnectionStore {
+  /** For hardware wallets, which broadcast through Goldfelty's own RPC endpoints. */
+  readonly settings?: Settings
   readonly connections: WalletConnection[]
   connection(id: string): WalletConnection | undefined
   upsertConnection(connection: WalletConnection): void
@@ -54,6 +61,10 @@ export class ConnectionManager {
   private store: ConnectionStore | null = null
   private readonly listeners = new Set<() => void>()
   private readonly batchSupport = new Map<string, { ok: boolean; at: number }>()
+  /** Ledger and Trezor, used directly over USB. Replaceable in tests. */
+  hardware: Record<HardwareDevice, HardwareSigner> = { ledger, trezor }
+  private readonly plugged: Record<HardwareDevice, boolean> = { ledger: false, trezor: false }
+  private presenceTimer: ReturnType<typeof setInterval> | null = null
 
   readonly openUrl: (url: string) => Promise<void>
 
@@ -76,7 +87,72 @@ export class ConnectionManager {
   /** The store is only available while unlocked. */
   attach(store: ConnectionStore | null): void {
     this.store = store
+    this.watchHardware()
     this.changed()
+  }
+
+  /** Notice a Ledger or Trezor being plugged in or out, for the devices the user has connected. */
+  private watchHardware(): void {
+    if (this.presenceTimer) clearInterval(this.presenceTimer)
+    this.presenceTimer = null
+    if (!this.store) return
+    const check = async (): Promise<void> => {
+      const used = new Set((this.store?.connections ?? []).filter((c) => c.kind === 'hardware' && c.device).map((c) => c.device!))
+      let moved = false
+      for (const device of used) {
+        const now = await this.hardware[device].present().catch(() => false)
+        if (now !== this.plugged[device]) {
+          this.plugged[device] = now
+          moved = true
+        }
+      }
+      if (moved) this.changed()
+    }
+    void check()
+    this.presenceTimer = setInterval(() => void check(), 4_000)
+    this.presenceTimer.unref?.()
+  }
+
+  /** Addresses on a plugged-in device, for the user to choose from. */
+  async hardwareAccounts(device: HardwareDevice, start: number, count: number): Promise<HardwareAccount[]> {
+    const list = await this.hardware[device].accounts(start, count)
+    this.plugged[device] = true
+    return list.map((a) => ({ address: getAddress(a.address), path: a.path }))
+  }
+
+  /** Connect the chosen accounts of a device. Accounts added later join the same connection. */
+  connectHardware(device: HardwareDevice, accounts: HardwareAccount[], chainIds: number[]): WalletConnection {
+    const id = `hardware:${device}`
+    const before = this.store?.connection(id)
+    const paths = { ...(before?.paths ?? {}) }
+    for (const a of accounts) paths[getAddress(a.address)] = a.path
+    const connection: WalletConnection = {
+      id,
+      kind: 'hardware',
+      device,
+      name: HARDWARE_NAMES[device],
+      providerId: device,
+      rdns: null,
+      family: 'evm',
+      icon: null,
+      accounts: Object.keys(paths),
+      paths,
+      chainIds,
+      connectedAt: Date.now(),
+      active: true,
+      topic: null
+    }
+    this.store?.upsertConnection(connection)
+    this.plugged[device] = true
+    this.changed()
+    return connection
+  }
+
+  private hardwareOf(connectionId: string, address: string): { signer: HardwareSigner; path: string } {
+    const connection = this.get(connectionId)
+    const path = connection.paths?.[getAddress(address)]
+    if (connection.kind !== 'hardware' || !connection.device || !path) throw new WalletRequestError('That account isn’t on a connected hardware wallet.', 'NO_CONNECTION')
+    return { signer: this.hardware[connection.device], path }
   }
 
   onChange(fn: () => void): () => void {
@@ -96,6 +172,8 @@ export class ConnectionManager {
         return this.frame.active
       case 'walletconnect':
         return !!connection.topic && this.walletConnect.isActive(connection.topic)
+      case 'hardware':
+        return !!connection.device && this.plugged[connection.device]
     }
   }
 
@@ -305,6 +383,8 @@ export class ConnectionManager {
         return this.frame.request(method, params)
       case 'walletconnect':
         return this.walletConnect.request(connection.topic!, chainId ?? connection.chainIds[0] ?? 1, method, params)
+      case 'hardware':
+        throw new WalletRequestError(`${connection.name} signs through Goldfelty directly; it doesn’t take ${method}.`, 4200)
     }
   }
 
@@ -318,7 +398,7 @@ export class ConnectionManager {
    */
   async ensureChain(connectionId: string, chainId: number): Promise<void> {
     const connection = this.get(connectionId)
-    if (connection.kind === 'walletconnect') return // chain travels with each request
+    if (connection.kind === 'walletconnect' || connection.kind === 'hardware') return // chain travels with each transaction
     const chain = getChain(chainId)
     const hex = `0x${chainId.toString(16)}`
     const current = Number(await this.request(connectionId, 'eth_chainId', []))
@@ -352,6 +432,11 @@ export class ConnectionManager {
     chainId: number,
     tx: { from: string; to: string; value?: string; data?: string }
   ): Promise<string> {
+    if (this.get(connectionId).kind === 'hardware') {
+      const { signer, path } = this.hardwareOf(connectionId, tx.from)
+      if (!this.store?.settings) throw new WalletRequestError('Goldfelty is locked.', 'LOCKED')
+      return signAndBroadcast(signer, path, providerFor(chainId, this.store.settings), chainId, tx)
+    }
     await this.ensureChain(connectionId, chainId)
     // chainId rides along as well: wallets that check it refuse a mismatch
     // outright, which is a second line of defence behind ensureChain.
@@ -379,6 +464,7 @@ export class ConnectionManager {
 
   /** Whether the wallet can put several calls in one atomic approval on `chainId` (EIP-5792). Cached briefly. */
   async canBatch(connectionId: string, chainId: number, from: string): Promise<boolean> {
+    if (this.get(connectionId).kind === 'hardware') return false
     const key = `${connectionId}|${chainId}|${from.toLowerCase()}`
     const hit = this.batchSupport.get(key)
     if (hit && Date.now() - hit.at < 10 * 60_000) return hit.ok
@@ -441,6 +527,10 @@ export class ConnectionManager {
   /** personal_sign over UTF-8 text, sent hex-encoded so every wallet agrees on the bytes. */
   async signMessage(connectionId: string, address: string, message: string): Promise<string> {
     const hex = `0x${Buffer.from(message, 'utf8').toString('hex')}`
+    if (this.get(connectionId).kind === 'hardware') {
+      const { signer, path } = this.hardwareOf(connectionId, address)
+      return signer.signMessage(path, hex)
+    }
     const signature = await this.request(connectionId, 'personal_sign', [hex, address])
     if (typeof signature !== 'string' || !/^0x[0-9a-fA-F]{130}$/.test(signature)) {
       throw new WalletRequestError('The wallet returned something that isn’t a signature.', 'BAD_SIGNATURE')
@@ -486,6 +576,7 @@ export class ConnectionManager {
   }
 
   async shutdown(): Promise<void> {
+    if (this.presenceTimer) clearInterval(this.presenceTimer)
     this.frame.close()
     await this.bridge.stop()
   }

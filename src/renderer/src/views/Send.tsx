@@ -295,6 +295,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
               ) : null}
               {route?.walletKind === 'browser' ? <p className="muted small">Your wallet’s approval window appears on screen.</p> : null}
               {route?.walletKind === 'walletconnect' ? <p className="muted small">Check your phone.</p> : null}
+              {route?.walletKind === 'hardware' ? <p className="muted small">Check the screen of your {phase.quote.providerName} and confirm there.</p> : null}
             </div>
           </div>
         </Sheet>

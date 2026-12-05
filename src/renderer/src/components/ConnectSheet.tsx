@@ -12,6 +12,7 @@ type Busy =
   | { kind: 'browser'; providerId: string; name: string; stage: ConnectStage | null }
   | { kind: 'frame'; stage: ConnectStage | null }
   | { kind: 'phone'; pending: PendingConnection; qr: string }
+  | { kind: 'hardware'; device: 'ledger' | 'trezor' }
   | null
 
 /**
@@ -138,6 +139,20 @@ export function ConnectSheet({ onDone }: { onDone?: (wallets: Wallet[]) => void 
     )
   }
 
+  if (busy?.kind === 'hardware') {
+    return (
+      <HardwareSheet
+        device={busy.device}
+        onBack={() => setBusy(null)}
+        onDone={(wallets, name) => {
+          notify({ tone: 'good', title: `${name} connected`, body: `${wallets.length} account${wallets.length === 1 ? '' : 's'} added.` })
+          onDone?.(wallets)
+          close()
+        }}
+      />
+    )
+  }
+
   if (busy?.kind === 'phone') {
     return (
       <Sheet title="Connect a phone wallet" onClose={close}>
@@ -245,6 +260,12 @@ export function ConnectSheet({ onDone }: { onDone?: (wallets: Wallet[]) => void 
         </div>
 
         <div>
+          <h3 className="list-title">Hardware wallet, over USB</h3>
+          <ul className="pick-list">
+            <PickRow name="Ledger" color="#1d1d1f" note="Nano S Plus, Nano X, Stax, Flex" disabled={!!busy} onClick={() => setBusy({ kind: 'hardware', device: 'ledger' })} />
+            <PickRow name="Trezor" color="#0f6148" note="Model One, Model T, Safe 3, Safe 5" disabled={!!busy} onClick={() => setBusy({ kind: 'hardware', device: 'trezor' })} />
+          </ul>
+
           <h3 className="list-title">On this computer</h3>
           <ul className="pick-list">
             <PickRow
@@ -255,7 +276,7 @@ export function ConnectSheet({ onDone }: { onDone?: (wallets: Wallet[]) => void 
               onClick={() => void connectFrame()}
             />
           </ul>
-          <p className="muted small">Frame also connects Ledger, Trezor and GridPlus hardware wallets.</p>
+          <p className="muted small">Frame also connects GridPlus Lattice.</p>
 
           <h3 className="list-title">On your phone</h3>
           <ul className="pick-list">
@@ -283,6 +304,150 @@ export function ConnectSheet({ onDone }: { onDone?: (wallets: Wallet[]) => void 
             />
           </ul>
         </div>
+      </div>
+    </Sheet>
+  )
+}
+
+/**
+ * Connect a Ledger or Trezor directly. Reads a few addresses from the device,
+ * lets the user pick, and remembers each one's path for signing later.
+ */
+function HardwareSheet({
+  device,
+  onBack,
+  onDone
+}: {
+  device: 'ledger' | 'trezor'
+  onBack: () => void
+  onDone: (wallets: Wallet[], name: string) => void
+}): JSX.Element {
+  const name = device === 'ledger' ? 'Ledger' : 'Trezor'
+  const [accounts, setAccounts] = useState<Array<{ address: string; path: string }>>([])
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = async (): Promise<void> => {
+    setLoading(true)
+    setError(null)
+    const r = await api.hardware.accounts(device, accounts.length)
+    setLoading(false)
+    if (!r.ok) return setError(r.error)
+    setAccounts((a) => [...a, ...r.data])
+    if (accounts.length === 0 && r.data[0]) setChosen(new Set([r.data[0].address]))
+  }
+
+  const connect = async (): Promise<void> => {
+    setLoading(true)
+    setError(null)
+    const r = await api.hardware.connect(
+      device,
+      accounts.filter((a) => chosen.has(a.address))
+    )
+    setLoading(false)
+    if (!r.ok) return setError(r.error)
+    onDone(r.data.wallets, name)
+  }
+
+  return (
+    <Sheet title={`Connect a ${name}`} onClose={onBack}>
+      {accounts.length === 0 ? (
+        <div className="hardware-steps">
+          <ol>
+            <li>Plug your {name} into this computer with its USB cable.</li>
+            <li>Unlock it with its PIN.</li>
+            {device === 'ledger' ? <li>Open the Ethereum app on it.</li> : null}
+          </ol>
+          <p className="muted small">
+            Goldfelty reads your addresses from the {name} and asks it to sign each transfer, which you confirm on its screen. Your keys never leave it.
+            {device === 'trezor' ? ' If Trezor Suite is open, close it first so the device is free.' : ''}
+          </p>
+          {error ? <Notice tone="warn">{error}</Notice> : null}
+          <div className="sheet-actions">
+            <Button onClick={onBack}>Back</Button>
+            <Button variant="primary" busy={loading} onClick={() => void load()}>
+              Find my accounts
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="hardware-steps">
+          <p className="muted small">Choose the accounts to add. They work on Ethereum and all its networks.</p>
+          <ul className="pick-list">
+            {accounts.map((a, i) => (
+              <li key={a.address}>
+                <label className="pick-row">
+                  <input
+                    type="checkbox"
+                    checked={chosen.has(a.address)}
+                    onChange={(e) =>
+                      setChosen((c) => {
+                        const next = new Set(c)
+                        if (e.target.checked) next.add(a.address)
+                        else next.delete(a.address)
+                        return next
+                      })
+                    }
+                  />
+                  <span className="pick-text">
+                    <span>Account {i + 1}</span>
+                    <span className="muted small mono">{a.address}</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {error ? <Notice tone="warn">{error}</Notice> : null}
+          <div className="sheet-actions">
+            <Button busy={loading} onClick={() => void load()}>
+              Show 5 more
+            </Button>
+            <Button variant="primary" disabled={chosen.size === 0} busy={loading} onClick={() => void connect()}>
+              Add {chosen.size} account{chosen.size === 1 ? '' : 's'}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Sheet>
+  )
+}
+
+/**
+ * A Trezor One's PIN, entered by position: the device shows the digits
+ * scrambled, and the user presses the matching spots here. The keypad is
+ * laid out like a phone's numpad turned over (7 8 9 on top), as Trezor's is.
+ */
+export function TrezorPin(): JSX.Element | null {
+  const [request, setRequest] = useState<string | null>(null)
+  const [pin, setPin] = useState('')
+  useEffect(() => api.events.onHardwarePin((id) => (setRequest(id), setPin(''))), [])
+  if (!request) return null
+  const answer = (value: string | null): void => {
+    void api.hardware.answerPin(request, value)
+    setRequest(null)
+    setPin('')
+  }
+  return (
+    <Sheet title="Enter your Trezor PIN" onClose={() => answer(null)}>
+      <p className="muted small">Your Trezor shows the digits in a scrambled order. Press the spots here that match your PIN on its screen.</p>
+      <div className="pin-dots" aria-label={`${pin.length} digits entered`}>
+        {pin.replace(/./g, '•') || '\u00a0'}
+      </div>
+      <div className="pin-pad">
+        {[7, 8, 9, 4, 5, 6, 1, 2, 3].map((n) => (
+          <button key={n} type="button" aria-label="PIN position" onClick={() => setPin((p) => (p.length < 50 ? p + n : p))}>
+            •
+          </button>
+        ))}
+      </div>
+      <div className="sheet-actions">
+        <Button onClick={() => setPin((p) => p.slice(0, -1))} disabled={!pin}>
+          Delete
+        </Button>
+        <Button variant="primary" disabled={!pin} onClick={() => answer(pin)}>
+          Unlock
+        </Button>
       </div>
     </Sheet>
   )

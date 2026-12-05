@@ -44,7 +44,8 @@ const EVENTS = new Set([
   'connections:progress',
   'connections:approved',
   'connections:failed',
-  'updates:changed'
+  'updates:changed',
+  'hardware:pin'
 ])
 
 function on(channel: string, listener: (payload: unknown) => void): Unsubscribe {
@@ -102,6 +103,14 @@ const api = {
     /** Read-only: for wallets like Exodus that can't connect. */
     track: (input: { address: string; label?: string; providerId?: string | null }) => call<Wallet>('wallets:track', input)
   },
+  hardware: {
+    /** Five addresses from a plugged-in Ledger or Trezor, starting at `start`. */
+    accounts: (device: 'ledger' | 'trezor', start: number) => call<Array<{ address: string; path: string }>>('hardware:accounts', device, start),
+    connect: (device: 'ledger' | 'trezor', accounts: Array<{ address: string; path: string }>) =>
+      call<{ connection: WalletConnection; wallets: Wallet[] }>('hardware:connect', device, accounts),
+    /** Positions pressed on the scrambled keypad, or null to cancel. */
+    answerPin: (id: string, pin: string | null) => call<boolean>('hardware:answerPin', id, pin)
+  },
   connections: {
     list: () => call<WalletConnection[]>('connections:list'),
     bridge: () => call<BridgeStatus>('connections:bridge'),
@@ -148,6 +157,7 @@ const api = {
     onPortfolioInvalidate: (fn: () => void): Unsubscribe => on('portfolio:invalidate', () => fn()),
     onConnectionsChanged: (fn: () => void): Unsubscribe => on('connections:changed', () => fn()),
     onConnectProgress: (fn: (stage: ConnectStage) => void): Unsubscribe => on('connections:progress', (p) => fn(p as ConnectStage)),
+    onHardwarePin: (fn: (id: string) => void): Unsubscribe => on('hardware:pin', (p) => fn(String((p as { id?: string })?.id ?? ''))),
     onConnectionApproved: (fn: (payload: Connected) => void): Unsubscribe => on('connections:approved', (p) => fn(p as Connected)),
     onConnectionFailed: (fn: (message: string) => void): Unsubscribe =>
       on('connections:failed', (p) => fn(String((p as { message?: string })?.message ?? 'The connection failed.')))
