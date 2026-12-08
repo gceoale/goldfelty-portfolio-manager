@@ -1,5 +1,5 @@
-import { Fragment, useState, type JSX } from 'react'
-import type { HistoryRange } from '@shared/types.ts'
+import { Fragment, useEffect, useRef, useState, type JSX } from 'react'
+import type { AssetHolding, Chain, HistoryRange } from '@shared/types.ts'
 import { useApp } from '../state/app.tsx'
 import { ValueChart } from '../components/Chart.tsx'
 import { AssetGlyph, Button, Empty, Notice, Segmented, Toolbar } from '../components/ui.tsx'
@@ -15,13 +15,118 @@ const RANGES: Array<{ value: HistoryRange; label: string }> = [
   { value: 'all', label: 'All' }
 ]
 
+/** Ease a number towards its new value, so a change in the total is something you see happen. */
+function useTween(target: number, ms = 650): number {
+  const [shown, setShown] = useState(target)
+  const from = useRef(target)
+  useEffect(() => {
+    const start = from.current
+    if (start === target || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      from.current = target
+      setShown(target)
+      return
+    }
+    const t0 = performance.now()
+    let frame = 0
+    const tick = (now: number): void => {
+      const k = Math.min(1, (now - t0) / ms)
+      const v = start + (target - start) * (1 - (1 - k) ** 3)
+      from.current = v
+      setShown(v)
+      if (k < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [target, ms])
+  return shown
+}
+
+/** "$22,322.51" with the cents set smaller, the way a price tag reads. */
+function BigMoney({ value, currency, hidden }: { value: number; currency: string; hidden: boolean }): JSX.Element {
+  if (hidden) return <>•••••</>
+  const text = money(value, currency)
+  const m = /^(.*?)([.,]\d{2})(\D*)$/.exec(text)
+  if (!m) return <>{text}</>
+  return (
+    <>
+      {m[1]}
+      <span className="cents">{m[2]}</span>
+      {m[3]}
+    </>
+  )
+}
+
+/** One bar for the whole portfolio, each asset its own colour. */
+function Allocation({ holdings, total, hidden }: { holdings: AssetHolding[]; total: number; hidden: boolean }): JSX.Element | null {
+  if (total <= 0 || holdings.length === 0) return null
+  const top = holdings.filter((h) => h.value > 0).slice(0, 6)
+  const rest = total - top.reduce((s, h) => s + h.value, 0)
+  const parts = [...top.map((h) => ({ key: h.symbol, label: h.symbol, value: h.value, color: h.color })), ...(rest > total * 0.001 ? [{ key: 'other', label: 'Other', value: rest, color: 'var(--text-3)' }] : [])]
+  return (
+    <div className="allocation" aria-label="Allocation">
+      <div className="allocation-bar">
+        {parts.map((p) => (
+          <span key={p.key} style={{ flexGrow: p.value, background: p.color }} title={`${p.label}: ${((p.value / total) * 100).toFixed(1)}%`} />
+        ))}
+      </div>
+      <div className="allocation-legend">
+        {parts.map((p) => (
+          <span key={p.key}>
+            <i style={{ background: p.color }} />
+            <b>{p.label}</b>
+            {hidden ? '••' : `${((p.value / total) * 100).toFixed(1)}%`}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Small dots for the networks an asset sits on. */
+function ChainDots({ holding, chains }: { holding: AssetHolding; chains: Chain[] }): JSX.Element | null {
+  const ids = [...new Set(holding.sources.map((s) => s.chainId))]
+  if (ids.length < 2) return null
+  const known = ids.map((id) => chains.find((c) => c.id === id)).filter((c): c is Chain => !!c)
+  return (
+    <span className="chain-dots" title={`On ${known.map((c) => c.name).join(', ')}`}>
+      {known.slice(0, 5).map((c) => (
+        <span key={c.id} className="dot" style={{ background: c.color }} />
+      ))}
+      {known.length > 5 ? <em>+{known.length - 5}</em> : null}
+    </span>
+  )
+}
+
+function OverviewSkeleton(): JSX.Element {
+  return (
+    <div aria-busy="true" aria-label="Loading your portfolio">
+      <div className="summary">
+        <div>
+          <div className="summary-label">Total value</div>
+          <span className="skeleton" style={{ width: 260, height: 50 }} />
+        </div>
+      </div>
+      <span className="skeleton" style={{ height: 10, margin: '8px 0 22px', borderRadius: 999 }} />
+      <span className="skeleton" style={{ height: 200, marginBottom: 28 }} />
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="skeleton" style={{ height: 30, marginBottom: 8, opacity: 1 - i * 0.18 }} />
+      ))}
+    </div>
+  )
+}
+
 export function Overview(): JSX.Element {
-  const { portfolio, settings, wallets, range, setRange, refreshing, refreshPortfolio, status, go, openConnect, transfers, run, refreshStatus } = useApp()
+  const { portfolio, settings, wallets, range, setRange, refreshing, refreshPortfolio, status, go, openConnect, transfers, run, refreshStatus, chains, updateSettings } = useApp()
   const [open, setOpen] = useState<string | null>(null)
   const currency = settings?.currency ?? 'USD'
   const hidden = settings?.hideBalances ?? false
   const show = (v: number): string => (hidden ? '•••••' : money(v, currency))
   const total = portfolio?.total ?? 0
+  const shownTotal = useTween(total)
+  // Dust: worth less than one unit of the display currency.
+  const hideSmall = settings?.hideSmallBalances ?? false
+  const small = (portfolio?.holdings ?? []).filter((h) => h.value < 1)
+  const holdings = (portfolio?.holdings ?? []).filter((h) => !hideSmall || h.value >= 1)
   const up = (portfolio?.change ?? 0) >= 0
   const active = wallets.filter((w) => !w.archived)
   const notice = status?.upgradeNotice
@@ -64,12 +169,16 @@ export function Overview(): JSX.Element {
               Connect a wallet
             </Button>
           </Empty>
+        ) : !portfolio ? (
+          <OverviewSkeleton />
         ) : (
           <>
             <div className="summary">
               <div>
                 <div className="summary-label">Total value</div>
-                <div className="summary-value">{show(total)}</div>
+                <div className="summary-value">
+                  <BigMoney value={shownTotal} currency={currency} hidden={hidden} />
+                </div>
               </div>
               <div>
                 <div className="summary-label">Change, {RANGES.find((r) => r.value === range)?.label}</div>
@@ -87,14 +196,30 @@ export function Overview(): JSX.Element {
               </div>
             </div>
 
-            {portfolio?.degraded ? (
+            {portfolio?.cached ? (
+              <Notice>Showing your last balances while Goldfelty checks the networks…</Notice>
+            ) : portfolio?.degraded ? (
               <Notice>Some networks or prices didn’t answer, so a few figures are from the last successful refresh.</Notice>
             ) : null}
 
+            <Allocation holdings={portfolio.holdings} total={total} hidden={hidden} />
+
             <ValueChart data={portfolio?.history ?? []} currency={currency} range={range} hidden={hidden} />
 
-            <h2 className="section-title">Holdings</h2>
-            {portfolio && portfolio.holdings.length > 0 ? (
+            <div className="section-head">
+              <h2 className="section-title">Holdings</h2>
+              <span className="section-tools">
+                {small.length ? (
+                  <button type="button" className="link small" onClick={() => void updateSettings({ hideSmallBalances: !hideSmall })}>
+                    {hideSmall ? `Show ${small.length} small balance${small.length === 1 ? '' : 's'}` : 'Hide small balances'}
+                  </button>
+                ) : null}
+                <button type="button" className="link small" onClick={() => void run(window.goldfelty.portfolio.exportCsv('holdings'))}>
+                  Export CSV
+                </button>
+              </span>
+            </div>
+            {portfolio && holdings.length > 0 ? (
               <table className="table holdings">
                 <thead>
                   <tr>
@@ -107,7 +232,7 @@ export function Overview(): JSX.Element {
                   </tr>
                 </thead>
                 <tbody>
-                  {portfolio.holdings.map((h) => {
+                  {holdings.map((h) => {
                     const share = total > 0 ? (h.value / total) * 100 : 0
                     const expanded = open === h.symbol
                     return (
@@ -119,6 +244,7 @@ export function Overview(): JSX.Element {
                               <AssetGlyph symbol={h.symbol} color={h.color} size={20} />
                               <span>
                                 <strong>{h.symbol}</strong> <span className="muted">{h.name}</span>
+                                <ChainDots holding={h} chains={chains} />
                               </span>
                             </span>
                           </td>

@@ -56,13 +56,13 @@
       "alternateName": "Goldfelty",
       "applicationCategory": "FinanceApplication",
       "operatingSystem": "macOS, Windows, Linux",
-      "softwareVersion": "1.2.3",
+      "softwareVersion": "1.3.0",
       "url": "https://goldfelty.com/",
       "downloadUrl": "https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest",
       "image": "https://goldfelty.com/icon-512.png",
       "screenshot": "https://goldfelty.com/screenshot.png",
-      "description": "A free desktop crypto portfolio tracker for the wallets you already use. Connects MetaMask, Phantom, Rabby, UniSat and 30 more on Ethereum, Bitcoin, Solana, Tron and other networks, without ever holding your keys.",
-      "featureList": "Track every wallet in one view; Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Bitcoin, Solana and Tron; Litecoin, Dogecoin and XRP balances; send and receive from your own wallets; encrypted local storage; automatic, checksum-verified updates",
+      "description": "A free desktop crypto portfolio tracker for the wallets you already use. Connects MetaMask, Phantom, Rabby, UniSat and 30 more on 125 networks including Ethereum, Bitcoin, Solana and Tron, without ever holding your keys.",
+      "featureList": "Track every wallet in one view; 125 networks: Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Linea, zkSync, Scroll, Mantle, Sonic, HyperEVM and 100+ more EVM networks, plus Bitcoin, Solana and Tron; Litecoin, Dogecoin and XRP balances; send and receive from your own wallets; encrypted local storage; automatic, checksum-verified updates",
       "isAccessibleForFree": true,
       "publisher": { "@id": "https://goldfelty.com/#org" },
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
@@ -114,7 +114,7 @@
     <div class="wrap">
       <p>Works with the wallets you already have</p>
       <ul>
-        <li>MetaMask</li><li>Phantom</li><li>Rabby</li><li>Coinbase Wallet</li><li>OKX</li><li>UniSat</li><li>Xverse</li><li>TronLink</li><li>Ledger via Frame</li><li class="more"><a href="#wallets">and 30 more</a></li>
+        <li>MetaMask</li><li>Phantom</li><li>Rabby</li><li>Coinbase Wallet</li><li>OKX</li><li>UniSat</li><li>Xverse</li><li>TronLink</li><li>Ledger</li><li>Trezor</li><li class="more"><a href="#wallets">and 30 more</a></li>
       </ul>
     </div>
   </section>
@@ -145,8 +145,8 @@
         </article>
         <article>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16" /></svg>
-          <h3>Ten networks to send on</h3>
-          <p>Ethereum and its major networks, plus Bitcoin, Solana and Tron. Litecoin, Dogecoin and XRP balances count too.</p>
+          <h3>125 networks</h3>
+          <p>Ethereum and 118 other EVM networks, from Base and Arbitrum to Linea, Sonic and HyperEVM, plus Bitcoin, Solana and Tron. Goldfelty finds the ones your wallets use by itself.</p>
         </article>
         <article>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7" /><path d="M20 4v5h-5" /></svg>
@@ -169,7 +169,7 @@
         <li>
           <span class="num">2</span>
           <h3>Connect</h3>
-          <p>Choose your wallets. Browser wallets connect through a tab on your own computer, with no relay in between.</p>
+          <p>Choose your wallets. Browser wallets connect through a small window Goldfelty manages on your own computer, with no relay in between. Ledger and Trezor plug straight in over USB.</p>
         </li>
         <li>
           <span class="num">3</span>
@@ -183,7 +183,7 @@
   <section id="wallets" class="block">
     <div class="wrap">
       <h2 class="section-title">Wallets and networks.</h2>
-      <p class="muted center">Any browser wallet that announces itself the standard way works too. Ledger, Trezor and GridPlus connect through Frame, and phone wallets through WalletConnect.</p>
+      <p class="muted center">Any browser wallet that announces itself the standard way works too. Ledger and Trezor plug in over USB, GridPlus connects through Frame, and phone wallets through WalletConnect.</p>
       <h3 class="list-title">Networks</h3>
       <ul class="chips">
         <li><span class="chain" data-c="eth"></span>Ethereum</li><li><span class="chain" data-c="base"></span>Base</li>
@@ -227,11 +227,12 @@
           </ul>
         </div>
         <div class="plan accent">
-          <p class="price">0.5%</p>
-          <p class="muted">Only when you send through Goldfelty.</p>
+          <p class="price">0.5% <span class="price-to">→ 0.3%</span></p>
+          <p class="muted">Only when you send through Goldfelty. Never more than $150 a send.</p>
           <ul class="ticks">
-            <li>A fixed rate, built into the app. No server can raise it.</li>
-            <li>Shown before you send, and approved in your wallet</li>
+            <li>0.5% of the first $10,000, 0.3% above it, capped at $150</li>
+            <li>Built into the app. No server can raise it.</li>
+            <li>Shown before you send, approved once in your wallet where it can</li>
             <li>Sending from your wallet directly stays free</li>
           </ul>
           <p class="note"><a href="/terms/">Read the Terms</a></p>
@@ -318,9 +319,10 @@
           <summary>Which wallets and networks does it support?</summary>
           <p>
             Over 35 browser wallets, including MetaMask, Phantom, Rabby, Coinbase Wallet, OKX, Trust Wallet, Solflare,
-            UniSat, Xverse, Leather and TronLink. Ledger, Trezor and GridPlus hardware wallets connect through Frame, and
-            phone wallets through WalletConnect. You can send on Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain,
-            Avalanche, Bitcoin, Solana and Tron, and track Litecoin, Dogecoin and XRP balances.
+            UniSat, Xverse, Leather and TronLink. Ledger and Trezor hardware wallets plug straight in over USB, GridPlus connects through Frame, and
+            phone wallets through WalletConnect. You can send on 122 networks: Ethereum and 118 other EVM networks such as
+            Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Linea, zkSync, Scroll and Sonic, plus Bitcoin,
+            Solana and Tron. Litecoin, Dogecoin and XRP balances count too.
           </p>
         </details>
         <details>
@@ -334,8 +336,9 @@
           <summary>How much does Goldfelty cost?</summary>
           <p>
             Downloading and using Goldfelty is free: tracking, charts, history and receiving cost nothing, and there are
-            no ads or subscriptions. A fixed 0.5% fee applies only to tokens you send through Goldfelty, shown before you
-            confirm. Sending from your wallet directly stays free.
+            no ads or subscriptions. A fee applies only to tokens you send through Goldfelty: 0.5% of the first $10,000,
+            0.3% above that, and never more than $150 on one send. It’s shown before you confirm. Sending from your
+            wallet directly stays free.
           </p>
         </details>
         <details>

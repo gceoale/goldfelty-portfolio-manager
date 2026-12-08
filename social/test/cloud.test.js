@@ -90,6 +90,14 @@ test('end to end: connect on the dashboard, the cloud run writes, checks and pos
   const tweets = [];
   let tokenCalls = 0;
   const NOW = Date.parse('2026-10-27T10:55:00Z');
+  // The Worker reads the real clock; keep it on the same day as the runs, or
+  // the tokens it stores never look expired to them.
+  let clock = NOW;
+  const realNow = Date.now;
+  Date.now = () => clock;
+  t.after(() => {
+    Date.now = realNow;
+  });
   const fetchImpl = async (url, init = {}) => {
     const u = String(url);
     if (u.startsWith('https://api.goldfelty.com/')) {
@@ -147,6 +155,7 @@ test('end to end: connect on the dashboard, the cloud run writes, checks and pos
   assert.ok(view.facts.includes('Goldfelty'), 'default facts were uploaded for the owner to edit');
 
   // Same window again: one post per window, nothing more goes out.
+  clock = NOW + 60_000;
   out = await cloudRun({ token: ADMIN, fetchImpl, log: () => {}, now: () => NOW + 60_000, home: home(), client: claude(), mask: false });
   assert.equal(tweets.length, 1);
 
@@ -155,6 +164,7 @@ test('end to end: connect on the dashboard, the cloud run writes, checks and pos
   await dash('POST', `/items/${next.id}/remove`);
   await dash('POST', '/pause');
   const LATER = Date.parse('2026-10-27T14:55:00Z');
+  clock = LATER;
   out = await cloudRun({ token: ADMIN, fetchImpl, log: () => {}, now: () => LATER, home: home(), client: claude(), mask: false });
   assert.deepEqual(out.summary.filter((s) => s !== '1 removed'), ['paused']);
   assert.equal(tweets.length, 1);
@@ -170,6 +180,7 @@ test('end to end: connect on the dashboard, the cloud run writes, checks and pos
   // An expired sign-in is refreshed in the run and the new one is stored.
   const before = tokenCalls;
   const EVEN_LATER = Date.parse('2026-10-27T18:55:00Z');
+  clock = EVEN_LATER;
   out = await cloudRun({ token: ADMIN, fetchImpl, log: () => {}, now: () => EVEN_LATER, home: home(), client: claude(), mask: false });
   assert.equal(tokenCalls, before + 1, 'the X token was refreshed');
   const state = await dash('GET', '/state');

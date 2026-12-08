@@ -4,11 +4,12 @@ import type { Store } from './store.ts'
 import { providerFor } from './rpc.ts'
 import { fetchPrices } from './prices.ts'
 import { erc20Interface } from './erc20.ts'
-import { currentFeeBps, planFee, type FeePlan } from './fees.ts'
-import { FEE_BPS } from '../shared/fees.ts'
+import { limitToShown, planFee, type FeePlan } from './fees.ts'
+import { FEE_CAP_USD } from '../shared/fees.ts'
 import { TOKEN_BY_KEY, TOKENS, getChain, txUrl } from '../shared/chains.ts'
 import { canSign } from '../shared/types.ts'
 import { sameAddress, validateFor } from './addresses.ts'
+import { isEnsName, resolveEns } from './ens.ts'
 import { otherStatus, quoteOther, sendOther, type OtherSigner } from './send/other.ts'
 import type { Balance, Chain, RouteOption, SendQuote, SendResult, Settings, TokenDef, TransferRecord, Wallet } from '../shared/types.ts'
 
@@ -23,6 +24,22 @@ import type { Balance, Chain, RouteOption, SendQuote, SendResult, Settings, Toke
 export interface Sender extends Partial<OtherSigner> {
   isReachable(connectionId: string): boolean
   sendTransaction(connectionId: string, chainId: number, tx: { from: string; to: string; value?: string; data?: string }): Promise<string>
+  /** EIP-5792: whether the wallet can approve several calls at once on this chain. */
+  canBatch?(connectionId: string, chainId: number, from: string): Promise<boolean>
+  sendCalls?(connectionId: string, chainId: number, from: string, calls: Array<{ to: string; value?: string; data?: string }>): Promise<string>
+}
+
+/** The token's USD price, for the fee schedule. 0 when it can't be priced. */
+async function usdPrice(store: Store, settings: Settings, token: TokenDef): Promise<number> {
+  if (!token.priceId) return 0
+  const quotes = await fetchPrices([token.priceId], settings, store, 'usd')
+  return quotes[token.priceId]?.price ?? 0
+}
+
+/** Whether this EVM send can go to the wallet as one approval. */
+async function batchable(sender: Sender | undefined, wallet: Wallet, chain: Chain): Promise<boolean> {
+  if (!sender?.canBatch || !sender.sendCalls || !wallet.connectionId) return false
+  return sender.canBatch(wallet.connectionId, chain.id, wallet.address).catch(() => false)
 }
 
 /** Gas allowance when estimation fails, enough for an ERC-20 transfer. */
@@ -132,7 +149,8 @@ function parseAmount(amount: string, token: TokenDef): bigint {
   return units
 }
 
-function parseRecipient(to: string, chain: Chain): string {
+async function parseRecipient(to: string, chain: Chain, settings: Settings): Promise<string> {
+  if (chain.family === 'evm' && isEnsName(to)) return resolveEns(to, settings)
   if (chain.family === 'evm') {
     if (!isAddress(to.trim())) throw new SendError('That address isn’t valid.', 'BAD_RECIPIENT')
     return getAddress(to.trim())
@@ -178,7 +196,8 @@ async function quoteEvmNetwork(
   to: string,
   units: bigint,
   fee: FeePlan | null,
-  warnings: string[]
+  warnings: string[],
+  oneGo = false
 ): Promise<bigint> {
   const tx = buildTransaction(wallet, token, to, units)
   let gasLimit = FALLBACK_GAS
@@ -198,8 +217,8 @@ async function quoteEvmNetwork(
     warnings.push(`Couldn’t reach ${chain.name}, so the fee is a guess.`)
   }
 
-  // The Goldfelty fee is a second transaction, so it costs gas too.
-  const gasUnits = gasLimit * gasPrice * (fee ? 2n : 1n)
+  // A separate fee transaction costs gas too; batched, it adds a little to the one.
+  const gasUnits = fee ? (oneGo ? (gasLimit * gasPrice * 3n) / 2n : gasLimit * gasPrice * 2n) : gasLimit * gasPrice
   const nativeNeeded = gasUnits + (token.address === null ? units + (fee?.units ?? 0n) : 0n)
   if (gasPrice > 0n && nativeBalance < nativeNeeded) {
     warnings.push(`${wallet.label} doesn’t have enough ${chain.nativeSymbol} on ${chain.name} to cover this and the fees.`)
@@ -212,14 +231,15 @@ async function quoteEvmNetwork(
 export async function quoteTransfer(
   store: Store,
   settings: Settings,
-  input: { walletId: string; tokenKey: string; to: string; amount: string }
+  input: { walletId: string; tokenKey: string; to: string; amount: string },
+  sender?: Sender
 ): Promise<SendQuote> {
   const { wallet, token } = requireSendable(store, input.walletId, input.tokenKey)
   const chain = getChain(token.chainId)
-  const to = parseRecipient(input.to, chain)
+  const to = await parseRecipient(input.to, chain, settings)
   const units = parseAmount(input.amount, token)
   const warnings: string[] = []
-  let fee = planFee(token, units, wallet.address, currentFeeBps())
+  let fee = planFee(token, units, wallet.address, await usdPrice(store, settings, token))
   const same = (a: string, b: string): boolean => sameAddress(chain.family, a, b)
 
   if (same(to, wallet.address)) warnings.push('You’re sending to the same wallet it comes from.')
@@ -240,12 +260,16 @@ export async function quoteTransfer(
   }
 
   let networkUnits = 0n
+  let approvals: SendQuote['approvals'] = 'one'
   if (chain.family === 'evm') {
-    networkUnits = await quoteEvmNetwork(settings, chain, wallet, token, to, units, fee, warnings)
+    const oneGo = !!fee && (await batchable(sender, wallet, chain))
+    approvals = fee && !oneGo ? 'two' : 'one'
+    networkUnits = await quoteEvmNetwork(settings, chain, wallet, token, to, units, fee, warnings, oneGo)
   } else {
     const other = await quoteOther(chain, settings, wallet, token, to, units, fee)
     networkUnits = other.networkFee
     fee = other.fee
+    approvals = chain.family === 'tron' && fee ? 'two' : 'one'
     warnings.push(...other.warnings)
   }
   const networkFee = Number(formatUnits(networkUnits, chain.decimals))
@@ -260,6 +284,7 @@ export async function quoteTransfer(
   return {
     tokenKey: token.key,
     symbol: token.symbol,
+    toName: isEnsName(input.to) ? input.to.trim().toLowerCase() : null,
     chainId: chain.id,
     chainName: chain.name,
     walletId: wallet.id,
@@ -272,7 +297,19 @@ export async function quoteTransfer(
     networkFeeSymbol: chain.nativeSymbol,
     networkFeeValue: networkFee * (nativePriceId ? (prices[nativePriceId]?.price ?? 0) : 0),
     totalValue: amount * tokenPrice,
-    fee: fee ? { bps: fee.bps, amount: feeAmount, symbol: token.symbol, value: feeAmount * tokenPrice, recipient: fee.recipient } : null,
+    fee: fee
+      ? {
+          ppm: fee.ppm,
+          units: fee.units.toString(),
+          amount: feeAmount,
+          symbol: token.symbol,
+          value: feeAmount * tokenPrice,
+          usd: fee.usd,
+          capped: fee.usd >= FEE_CAP_USD - 0.01,
+          recipient: fee.recipient
+        }
+      : null,
+    approvals,
     warnings
   }
 }
@@ -285,25 +322,53 @@ export async function executeTransfer(
   store: Store,
   settings: Settings,
   sender: Sender,
-  input: { walletId: string; tokenKey: string; to: string; amount: string; feeBps: number }
+  input: { walletId: string; tokenKey: string; to: string; amount: string; feeUnits: string }
 ): Promise<SendResult> {
   const { wallet, token } = requireSendable(store, input.walletId, input.tokenKey)
   const chain = getChain(token.chainId)
-  const to = parseRecipient(input.to, chain)
+  const to = await parseRecipient(input.to, chain, settings)
   const units = parseAmount(input.amount, token)
 
-  // Charge exactly the rate the user saw on the review screen, never more.
-  const shown = Number(input.feeBps)
-  if (!Number.isInteger(shown) || shown < 0 || shown > FEE_BPS) throw new SendError('Review the transfer again.', 'FEE_CHANGED')
-  const fee = planFee(token, units, wallet.address, currentFeeBps())
-
-  if (chain.family !== 'evm') return executeOther(store, settings, sender, wallet, token, chain, to, units, fee, shown)
-
-  if ((fee?.bps ?? 0) > shown) {
-    throw new SendError('Goldfelty’s fee changed since you reviewed this. Review it again before sending.', 'FEE_CHANGED')
+  // Charge no more than the review screen showed. If prices moved since, the lower fee wins.
+  let shown: bigint
+  try {
+    shown = BigInt(String(input.feeUnits ?? '0'))
+  } catch {
+    throw new SendError('Review the transfer again.', 'FEE_CHANGED')
   }
+  if (shown < 0n) throw new SendError('Review the transfer again.', 'FEE_CHANGED')
+  // No fee shown means none charged, so there's nothing to price.
+  const fee = shown > 0n ? limitToShown(planFee(token, units, wallet.address, await usdPrice(store, settings, token)), shown) : null
+
+  if (chain.family !== 'evm') return executeOther(store, settings, sender, wallet, token, chain, to, units, fee)
 
   const tx = buildTransaction(wallet, token, to, units)
+  const amount = Number(formatUnits(units, token.decimals))
+  const prices = token.priceId ? await fetchPrices([token.priceId], settings, store) : {}
+  const price = token.priceId ? (prices[token.priceId]?.price ?? 0) : 0
+
+  // One approval for both, where the wallet can batch calls.
+  if (fee && (await batchable(sender, wallet, chain))) {
+    const feeTx = buildTransaction(wallet, token, fee.recipient, fee.units)
+    let hash: string | null = null
+    try {
+      hash = await sender.sendCalls!(wallet.connectionId!, chain.id, wallet.address, [tx, feeTx])
+    } catch (error) {
+      const code = (error as { code?: string | number }).code
+      // Only fall back when the wallet turned down the batch itself, before asking the user anything.
+      if (![4200, -32601, 5700, 5710, 5750, '4200', '-32601', '5700', '5710', '5750'].includes(code as never)) throw walletError(error, wallet)
+    }
+    if (hash) {
+      const record = recordOut(wallet, chain, token, amount, price, to, hash, 'transfer')
+      const feeRecord = recordOut(wallet, chain, token, Number(formatUnits(fee.units, token.decimals)), price, fee.recipient, hash, 'fee')
+      store.addTransfer(record)
+      store.addTransfer(feeRecord)
+      // A batch lands as a call through the wallet's own account, so only its outcome is checked.
+      void watchReceipt(store, settings, chain.id, hash, [record.id, feeRecord.id], null)
+      return { hash, explorerUrl: txUrl(chain, hash), chainId: chain.id, submittedAt: record.at, fee: { status: 'sent', hash, explorerUrl: txUrl(chain, hash) } }
+    }
+  }
+
   let hash: string
   try {
     hash = await sender.sendTransaction(wallet.connectionId!, chain.id, tx)
@@ -311,12 +376,9 @@ export async function executeTransfer(
     throw walletError(error, wallet)
   }
 
-  const amount = Number(formatUnits(units, token.decimals))
-  const prices = token.priceId ? await fetchPrices([token.priceId], settings, store) : {}
-  const price = token.priceId ? (prices[token.priceId]?.price ?? 0) : 0
   const record = recordOut(wallet, chain, token, amount, price, to, hash, 'transfer')
   store.addTransfer(record)
-  void watchReceipt(store, settings, chain.id, hash, record.id, tx)
+  void watchReceipt(store, settings, chain.id, hash, [record.id], tx)
 
   const feeResult = fee ? await sendFee(store, settings, sender, wallet, token, fee, price) : null
   return { hash, explorerUrl: txUrl(chain, hash), chainId: chain.id, submittedAt: record.at, fee: feeResult }
@@ -364,13 +426,12 @@ async function executeOther(
   chain: Chain,
   to: string,
   units: bigint,
-  fee: FeePlan | null,
-  shown: number
+  fee: FeePlan | null
 ): Promise<SendResult> {
   if (!sender.signPsbt || !sender.signSolana || !sender.signTron) throw new SendError(`Goldfelty can’t send on ${chain.name} here.`, 'CANT_SEND')
   let sent
   try {
-    sent = await sendOther(chain, settings, sender as OtherSigner, wallet, token, to, units, fee, shown)
+    sent = await sendOther(chain, settings, sender as OtherSigner, wallet, token, to, units, fee)
   } catch (error) {
     throw walletError(error, wallet)
   }
@@ -432,7 +493,7 @@ async function sendFee(
     const hash = await sender.sendTransaction(wallet.connectionId!, chain.id, tx)
     const record = recordOut(wallet, chain, token, Number(formatUnits(fee.units, token.decimals)), price, fee.recipient, hash, 'fee')
     store.addTransfer(record)
-    void watchReceipt(store, settings, chain.id, hash, record.id, tx)
+    void watchReceipt(store, settings, chain.id, hash, [record.id], tx)
     return { status: 'sent', hash, explorerUrl: txUrl(chain, hash) }
   } catch (error) {
     const err = error as Error & { code?: string | number }
@@ -485,17 +546,24 @@ async function watchReceipt(
   settings: Settings,
   chainId: number,
   hash: string,
-  recordId: string,
-  asked: { from: string; to: string; value?: string; data?: string }
+  recordIds: string[],
+  asked: { from: string; to: string; value?: string; data?: string } | null
 ): Promise<void> {
   try {
     const provider = providerFor(chainId, settings)
     const receipt = await pollReceipt(provider, hash, 15 * 60_000)
     if (!store.isOpen) return
     let warning: string | null = null
-    const sent = await provider.getTransaction(hash).catch(() => null)
-    if (sent) warning = describeMismatch(asked, { from: sent.from, to: sent.to, value: sent.value, data: sent.data })
-    store.updateTransfer(recordId, { status: receipt?.status === 1 ? 'confirmed' : 'failed', warning })
+    if (asked) {
+      const sent = await provider.getTransaction(hash).catch(() => null)
+      if (sent) warning = describeMismatch(asked, { from: sent.from, to: sent.to, value: sent.value, data: sent.data })
+    }
+    if (!receipt) {
+      // Unknown is not failed: leave it pending, but keep any mismatch found.
+      if (warning) for (const id of recordIds) store.updateTransfer(id, { warning })
+      return
+    }
+    for (const id of recordIds) store.updateTransfer(id, { status: receipt.status === 1 ? 'confirmed' : 'failed', warning })
   } catch {
     // Unknown is not failed. Leave it pending rather than guess.
   }

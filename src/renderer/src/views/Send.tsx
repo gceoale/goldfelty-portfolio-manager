@@ -81,7 +81,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
       tokenKey: route.tokenKey,
       to: quote.to,
       amount: amount.trim(),
-      feeBps: quote.fee?.bps ?? 0
+      feeUnits: quote.fee?.units ?? '0'
     })
     if (result.ok) {
       setPhase({ name: 'done', quote, result: result.data })
@@ -96,7 +96,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
   const setMax = (): void => {
     if (!route) return
     // Leave room for Goldfelty's fee, which comes out of the same balance.
-    const bps = feeInfo?.enabled ? feeInfo.bps : 0
+    const bps = feeInfo?.enabled ? feeInfo.maxBps : 0
     const max = route.amount / (1 + bps / 10_000)
     setAmount(String(Math.floor(max * 1e6) / 1e6))
   }
@@ -159,7 +159,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
                           {r.walletLabel} <span className="muted">on {r.chainName}</span>
                         </span>
                         <span className="muted small">
-                          {shortAddress(r.address)} · {r.reachable ? `via ${r.providerName ?? 'wallet'}` : `${r.providerName ?? 'Wallet'} isn’t reachable right now`}
+                          {shortAddress(r.address)} · {r.reachable ? `via ${r.providerName ?? 'wallet'}` : r.walletKind === 'browser' ? `via ${r.providerName ?? 'wallet'} (reconnects when you send)` : `${r.providerName ?? 'Wallet'} isn’t reachable right now`}
                         </span>
                       </span>
                       <span className="route-amount">
@@ -173,7 +173,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
             )}
           </Field>
 
-          <Field label="To" htmlFor="send-to" hint="Paste the full address and check it character by character.">
+          <Field label="To" htmlFor="send-to" hint={family === 'evm' ? 'Paste the full address, or an ENS name like name.eth. Check it character by character.' : 'Paste the full address and check it character by character.'}>
             <TextInput id="send-to" mono placeholder={PLACEHOLDER[family] ?? '0x…'} value={to} onChange={(e) => setTo(e.target.value.trim())} />
             {ownAddresses.length > 0 ? (
               <select
@@ -232,7 +232,10 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
                   {quote.totalValue ? <span className="muted">{money(quote.totalValue, currency)}</span> : null}
                 </dd>
                 <dt>To</dt>
-                <dd className="mono wrap">{quote.to}</dd>
+                <dd className="mono wrap">
+                  {quote.toName ? <strong className="ens-name">{quote.toName}</strong> : null}
+                  {quote.to}
+                </dd>
                 <dt>From</dt>
                 <dd>
                   {quote.walletLabel} <span className="muted">on {quote.chainName}</span>
@@ -244,10 +247,11 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
                 </dd>
                 {quote.fee ? (
                   <>
-                    <dt>Goldfelty fee ({formatFeeRate(quote.fee.bps)})</dt>
+                    <dt>Goldfelty fee ({quote.fee.capped ? 'capped' : formatFeeRate(quote.fee.ppm)})</dt>
                     <dd>
                       {tokenAmount(quote.fee.amount, quote.fee.symbol)}
                       {quote.fee.value ? <span className="muted">{money(quote.fee.value, currency)}</span> : null}
+                      {quote.fee.capped ? <span className="muted small">The fee never goes above ${feeInfo?.capUsd ?? 150} per send.</span> : null}
                     </dd>
                     <dt>Total from wallet</dt>
                     <dd>
@@ -263,9 +267,9 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
               ))}
               <p className="muted small">
                 {quote.fee
-                  ? feeInSameTransaction(quote.chainId)
-                    ? `${quote.providerName} will show one transaction to approve, paying both the recipient and the ${formatFeeRate(quote.fee.bps)} Goldfelty fee. `
-                    : `${quote.providerName} will ask you to approve two transactions: your transfer, then the ${formatFeeRate(quote.fee.bps)} Goldfelty fee. `
+                  ? quote.approvals === 'one'
+                    ? `${quote.providerName} will ask you to approve once, paying both the recipient and the Goldfelty fee. `
+                    : `${quote.providerName} will ask you to approve two transactions: your transfer, then the Goldfelty fee. `
                   : `${quote.providerName} will show you the transfer to approve. `}
                 Check the address there too.
               </p>
@@ -286,14 +290,15 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
                 {phase.quote.providerName} should be showing a request to send {tokenAmount(phase.quote.amount, phase.quote.symbol)} to{' '}
                 <span className="mono">{shortAddress(phase.quote.to)}</span>.
               </p>
-              {phase.quote.fee && !feeInSameTransaction(phase.quote.chainId) ? (
+              {phase.quote.fee && phase.quote.approvals === 'two' ? (
                 <p className="muted">After that, it asks for the Goldfelty fee of {tokenAmount(phase.quote.fee.amount, phase.quote.fee.symbol)}.</p>
               ) : null}
-              {phase.quote.fee && feeInSameTransaction(phase.quote.chainId) ? (
-                <p className="muted">The same transaction pays the Goldfelty fee of {tokenAmount(phase.quote.fee.amount, phase.quote.fee.symbol)}.</p>
+              {phase.quote.fee && phase.quote.approvals === 'one' ? (
+                <p className="muted">The same approval pays the Goldfelty fee of {tokenAmount(phase.quote.fee.amount, phase.quote.fee.symbol)}.</p>
               ) : null}
-              {route?.walletKind === 'browser' ? <p className="muted small">It appears in your browser, in the Goldfelty tab.</p> : null}
+              {route?.walletKind === 'browser' ? <p className="muted small">Your wallet’s approval window appears on screen.</p> : null}
               {route?.walletKind === 'walletconnect' ? <p className="muted small">Check your phone.</p> : null}
+              {route?.walletKind === 'hardware' ? <p className="muted small">Check the screen of your {phase.quote.providerName} and confirm there.</p> : null}
             </div>
           </div>
         </Sheet>
@@ -334,7 +339,7 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
           </p>
           {phase.result.fee?.status === 'sent' ? (
             <p className="muted small">
-              {feeInSameTransaction(phase.quote.chainId) ? 'The Goldfelty fee was part of the same transaction.' : 'The Goldfelty fee was sent as a separate transaction.'}
+              {phase.result.fee.hash === phase.result.hash ? 'The Goldfelty fee was part of the same transaction.' : 'The Goldfelty fee was sent as a separate transaction.'}
             </p>
           ) : null}
           {phase.result.fee && phase.result.fee.status !== 'sent' ? (
@@ -349,16 +354,11 @@ export function Send({ symbol: initialSymbol }: { symbol?: string }): JSX.Elemen
 const PLACEHOLDER: Record<string, string> = { evm: '0x…', utxo: 'bc1…', solana: 'Solana address', tron: 'T…' }
 
 function looksLikeAddress(family: string, text: string): boolean {
-  if (family === 'evm') return /^0x[0-9a-fA-F]{40}$/.test(text)
+  if (family === 'evm') return /^0x[0-9a-fA-F]{40}$/.test(text) || /^(?:[a-z0-9-]+\.)+eth$/i.test(text)
   return /^[0-9A-Za-z]{25,90}$/.test(text)
 }
 
 /** Bitcoin and Solana carry the fee inside the transfer itself; elsewhere it is its own transaction. */
-function feeInSameTransaction(chainId: number): boolean {
-  const family = CHAIN_BY_ID.get(chainId)?.family
-  return family === 'utxo' || family === 'solana'
-}
-
 function keyOf(r: RouteOption): string {
   return `${r.walletId}|${r.tokenKey}`
 }

@@ -1,11 +1,14 @@
-import { BrowserWindow, app, clipboard, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { BrowserWindow, Notification, app, clipboard, dialog, ipcMain, nativeTheme, shell, type IpcMainInvokeEvent } from 'electron'
+import { writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { isAddress } from 'ethers'
 import type { Store } from './store.ts'
 import type { Prefs } from './prefs.ts'
 import { Vault, WeakPasswordError } from './vault.ts'
 import { scorePassword, MIN_PASSWORD_SCORE, WrongPasswordError } from './crypto.ts'
 import { detectAddress } from './addresses.ts'
 import { MAX_WALLETS, detachConnection, registerConnectionAccounts, trackAddress } from './wallets.ts'
-import { loadPortfolio } from './portfolio.ts'
+import { loadCachedPortfolio, loadPortfolio } from './portfolio.ts'
 import { executeTransfer, quoteTransfer, receiveRoutes, routesForSymbol, type Sender } from './transfers.ts'
 import {
   apiStatus,
@@ -19,7 +22,8 @@ import {
   type AccountSigner
 } from './goldfelty.ts'
 import { probeChain } from './rpc.ts'
-import { currentFeeBps, feeRecipient, feesEnabled } from './fees.ts'
+import { feeRecipient, feesEnabled } from './fees.ts'
+import { FEE_BPS, FEE_CAP_USD, FEE_TIERS, describeSchedule } from '../shared/fees.ts'
 import { clearPriceMemory } from './prices.ts'
 import type { ConnectionManager, ConnectStage } from './connections/index.ts'
 import type { Updater } from './updater.ts'
@@ -27,6 +31,11 @@ import { CHAINS, TOKENS, TOKEN_BY_KEY, getChain } from '../shared/chains.ts'
 import { WALLET_REGISTRY } from '../shared/walletRegistry.ts'
 import { canSign } from '../shared/types.ts'
 import { reportDue } from './sharing.ts'
+import { setTrezorPrompt } from './hardware/trezor.ts'
+import { isEnsName, resolveEns } from './ens.ts'
+import { activityCsv, holdingsCsv } from './exporter.ts'
+import { addAlert, checkAlerts, removeAlert } from './alerts.ts'
+import { DISCOVERY_EVERY_MS, discoverChains, discoveryRunning, type DiscoveryResult } from './discovery.ts'
 import type { AppStatus, Balance, HistoryRange, Portfolio, Result, Wallet, WalletConnection } from '../shared/types.ts'
 
 /**
@@ -93,16 +102,17 @@ function chainId(value: unknown): number {
   return n
 }
 
-function transferInput(value: unknown): { walletId: string; tokenKey: string; to: string; amount: string; feeBps: number } {
+function transferInput(value: unknown): { walletId: string; tokenKey: string; to: string; amount: string; feeUnits: string } {
   const v = (value ?? {}) as Record<string, unknown>
   const tokenKey = str(v.tokenKey, 80, 'token')
   if (!TOKEN_BY_KEY.has(tokenKey)) throw new InputError('Unknown token.')
   return {
     walletId: id(v.walletId),
     tokenKey,
-    to: str(v.to, 64, 'address').trim(),
+    to: str(v.to, 255, 'address').trim(),
     amount: str(v.amount, 80, 'amount').trim(),
-    feeBps: Number(v.feeBps ?? 0)
+    // The fee in base units, as the review screen showed it. Digits only.
+    feeUnits: /^\d{1,78}$/.test(String(v.feeUnits ?? '0')) ? String(v.feeUnits ?? '0') : '0'
   }
 }
 
@@ -232,7 +242,30 @@ function afterConnect(runtime: Runtime, connection: WalletConnection): Wallet[] 
   const wallets = registerConnectionAccounts(runtime.store, connection, runtime.store.settings.enabledChains)
   broadcast(runtime, 'connections:changed')
   broadcast(runtime, 'portfolio:invalidate')
+  void scanNetworks(runtime, wallets.filter((w) => (w.family ?? 'evm') === 'evm').map((w) => w.id))
   return wallets
+}
+
+/**
+ * Look for the networks these wallets use (all wallets when none are given),
+ * and refresh what's shown if any were found. Never throws.
+ */
+async function scanNetworks(runtime: Runtime, walletIds?: string[]): Promise<DiscoveryResult | null> {
+  if (walletIds && walletIds.length === 0) return null
+  const { store } = runtime
+  try {
+    // A scan already under way may not include these wallets: let it finish, then scan for them.
+    if (discoveryRunning()) await discoverChains(store).catch(() => null)
+    if (!store.isOpen) return null
+    const result = await discoverChains(store, walletIds)
+    if (result.found.length && store.isOpen) {
+      broadcast(runtime, 'settings:changed', store.settings)
+      broadcast(runtime, 'portfolio:invalidate')
+    }
+    return result
+  } catch {
+    return null
+  }
 }
 
 export function registerIpc(runtime: Runtime): void {
@@ -248,6 +281,8 @@ export function registerIpc(runtime: Runtime): void {
       return !!c && connections.isActive(c)
     },
     sendTransaction: (connectionId, chain, tx) => connections.sendTransaction(connectionId, chain, tx),
+    canBatch: (connectionId, chain, from) => connections.canBatch(connectionId, chain, from),
+    sendCalls: (connectionId, chain, from, calls) => connections.sendCalls(connectionId, chain, from, calls),
     signPsbt: (connectionId, psbtHex, inputs, address) => connections.signPsbt(connectionId, psbtHex, inputs, address),
     signSolana: (connectionId, address, txBase64) => connections.signSolana(connectionId, address, txBase64),
     signTron: (connectionId, tx) => connections.signTron(connectionId, tx)
@@ -280,7 +315,10 @@ export function registerIpc(runtime: Runtime): void {
   // For Settings and the send screen: whether this build charges a fee, and the rate now.
   handle('app:feeInfo', async () => ({
     enabled: feesEnabled(),
-    bps: currentFeeBps(),
+    maxBps: feesEnabled() ? FEE_BPS : 0,
+    tiers: FEE_TIERS.map((t) => ({ upToUsd: Number.isFinite(t.upToUsd) ? t.upToUsd : null, bps: t.bps })),
+    capUsd: FEE_CAP_USD,
+    schedule: describeSchedule(),
     recipient: feeRecipient(),
     recipients: { evm: feeRecipient('evm'), utxo: feeRecipient('utxo'), solana: feeRecipient('solana'), tron: feeRecipient('tron') }
   }))
@@ -404,6 +442,8 @@ export function registerIpc(runtime: Runtime): void {
     void connections.walletConnect.resume()
     touch()
     broadcast(runtime, 'app:unlocked')
+    // Once a day, look for networks the wallets have started using.
+    if (Date.now() - store.lastDiscoveryAt > DISCOVERY_EVERY_MS) setTimeout(() => void scanNetworks(runtime), 5_000).unref?.()
     return status(runtime)
   })
 
@@ -450,21 +490,35 @@ export function registerIpc(runtime: Runtime): void {
     return updated
   })
 
-  handle('wallets:track', (input) => {
+  handle('wallets:track', async (input) => {
     requireUnlocked(runtime)
     touch()
     const v = (input ?? {}) as Record<string, unknown>
+    // An ENS name is looked up once; the wallet tracks the address, named after it.
+    const typed = str(v.address, 255, 'address').trim()
+    const ens = isEnsName(typed) ? typed.toLowerCase() : null
+    const address = ens ? await resolveEns(ens, store.settings) : typed
     const wallet = trackAddress(
       store,
       {
-        address: str(v.address, 64, 'address'),
-        label: v.label === undefined ? undefined : str(v.label, 48, 'name'),
+        address,
+        label: v.label === undefined || v.label === '' ? (ens ?? undefined) : str(v.label, 48, 'name'),
         providerId: v.providerId == null ? null : str(v.providerId, 64, 'wallet')
       },
       store.settings.enabledChains
     )
     broadcast(runtime, 'portfolio:invalidate')
+    if ((wallet.family ?? 'evm') === 'evm') void scanNetworks(runtime, [wallet.id])
     return wallet
+  })
+
+  // Every EVM network, once, for every wallet: turns on the ones in use.
+  handle('networks:scan', async () => {
+    requireUnlocked(runtime)
+    touch()
+    const result = await scanNetworks(runtime)
+    if (!result) throw new InputError('The scan couldn’t run. Try again.')
+    return { found: result.found.map((f) => f.chainId), scanned: result.scanned, unreachable: result.unreachable }
   })
 
   handle('wallets:remove', (walletId) => {
@@ -492,7 +546,7 @@ export function registerIpc(runtime: Runtime): void {
 
   handle('connections:openBridge', async () => {
     requireUnlocked(runtime)
-    await shell.openExternal(await connections.bridgeLink())
+    await connections.openUrl(await connections.bridgeLink())
     return true
   })
 
@@ -503,6 +557,57 @@ export function registerIpc(runtime: Runtime): void {
     const list = await connections.connectBrowser(str(providerId, 120, 'wallet'), progress)
     const wallets = list.flatMap((connection) => afterConnect(runtime, connection))
     return { connection: list[0], connections: list, wallets }
+  })
+
+  // ---- hardware wallets over USB ------------------------------------------
+  const device = (value: unknown): 'ledger' | 'trezor' => {
+    if (value === 'ledger' || value === 'trezor') return value
+    throw new InputError('Unknown device.')
+  }
+
+  // A Trezor One asks for its PIN on the computer, on a keypad scrambled to match its screen.
+  const pinWaiters = new Map<string, (pin: string | null) => void>()
+  setTrezorPrompt(
+    () =>
+      new Promise((resolve) => {
+        const id = randomUUID()
+        pinWaiters.set(id, resolve)
+        broadcast(runtime, 'hardware:pin', { id })
+        setTimeout(() => pinWaiters.get(id) && (pinWaiters.delete(id), resolve(null)), 3 * 60_000).unref?.()
+      })
+  )
+  handle('hardware:answerPin', (id, pin) => {
+    const key = str(id, 64, 'request')
+    const waiter = pinWaiters.get(key)
+    pinWaiters.delete(key)
+    // Positions on the scrambled keypad, 1 to 9; never the PIN's digits themselves.
+    const value = pin === null ? null : str(pin, 50, 'PIN')
+    if (value !== null && !/^[1-9]{1,50}$/.test(value)) throw new InputError('Use the keypad.')
+    waiter?.(value)
+    return true
+  })
+
+  handle('hardware:accounts', async (which, start) => {
+    requireUnlocked(runtime)
+    touch()
+    const from = Math.max(0, Math.min(1000, Math.floor(Number(start) || 0)))
+    return connections.hardwareAccounts(device(which), from, 5)
+  })
+
+  handle('hardware:connect', (which, chosen) => {
+    requireUnlocked(runtime)
+    touch()
+    const list = Array.isArray(chosen) ? chosen.slice(0, 50) : []
+    const accounts = list.map((a) => {
+      const v = (a ?? {}) as Record<string, unknown>
+      const address = str(v.address, 64, 'address')
+      const path = str(v.path, 40, 'path')
+      if (!isAddress(address) || !/^44'\/60'\/\d{1,4}'\/0\/\d{1,4}$/.test(path)) throw new InputError('That account isn’t valid.')
+      return { address, path }
+    })
+    if (!accounts.length) throw new InputError('Choose at least one account.')
+    const connection = connections.connectHardware(device(which), accounts, store.settings.enabledChains)
+    return { connection, wallets: afterConnect(runtime, connection) }
   })
 
   handle('connections:detectFrame', () => connections.detectFrame())
@@ -540,6 +645,12 @@ export function registerIpc(runtime: Runtime): void {
   })
 
   // ---- portfolio ---------------------------------------------------------
+  // Instant: what was last seen, for the moment the app unlocks.
+  handle('portfolio:cached', (range): Portfolio => {
+    requireUnlocked(runtime)
+    return loadCachedPortfolio(store, RANGES.has(range as HistoryRange) ? (range as HistoryRange) : '24h')
+  })
+
   handle('portfolio:load', async (range): Promise<Portfolio> => {
     requireUnlocked(runtime)
     const r = RANGES.has(range as HistoryRange) ? (range as HistoryRange) : '24h'
@@ -547,7 +658,51 @@ export function registerIpc(runtime: Runtime): void {
     runtime.lastBalances = portfolio.balances
     store.flush()
     maybeReport(runtime, portfolio.total, portfolio.degraded)
+    void checkAlerts(store, store.settings, (alert, price) => {
+      const level = new Intl.NumberFormat('en-US', { style: 'currency', currency: alert.currency }).format(alert.price)
+      const now = new Intl.NumberFormat('en-US', { style: 'currency', currency: alert.currency }).format(price)
+      if (Notification.isSupported()) {
+        new Notification({ title: `${alert.symbol} is ${alert.direction} ${level}`, body: `It’s at ${now} now.`, silent: false }).show()
+      }
+    })
+      .then((fired) => fired.length && broadcast(runtime, 'alerts:changed'))
+      .catch(() => undefined)
     return portfolio
+  })
+
+  // ---- price alerts --------------------------------------------------------
+  handle('alerts:list', () => {
+    requireUnlocked(runtime)
+    return store.alerts
+  })
+  handle('alerts:add', (input) => {
+    requireUnlocked(runtime)
+    touch()
+    const v = (input ?? {}) as Record<string, unknown>
+    try {
+      return addAlert(store, { symbol: v.symbol, direction: v.direction, price: v.price })
+    } catch (error) {
+      throw new InputError((error as Error).message)
+    }
+  })
+  handle('alerts:remove', (alertId) => {
+    requireUnlocked(runtime)
+    removeAlert(store, id(alertId))
+    return true
+  })
+
+  // A CSV for spreadsheets and tax tools, saved where the user picks.
+  handle('export:csv', async (kind) => {
+    requireUnlocked(runtime)
+    touch()
+    if (kind !== 'holdings' && kind !== 'activity') throw new InputError('Unknown export.')
+    const day = new Date().toISOString().slice(0, 10)
+    const win = runtime.window()
+    const options = { defaultPath: `goldfelty-${kind}-${day}.csv`, filters: [{ name: 'CSV', extensions: ['csv'] }] }
+    const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return false
+    await writeFile(picked.filePath, kind === 'holdings' ? holdingsCsv(store) : activityCsv(store), { encoding: 'utf8', mode: 0o600 })
+    return true
   })
 
   handle('portfolio:transfers', () => {
@@ -575,14 +730,14 @@ export function registerIpc(runtime: Runtime): void {
   handle('send:routes', async (symbol, amount) => {
     requireUnlocked(runtime)
     // Include the fee, so a wallet that can cover the amount but not the fee isn't shown as enough.
-    const bps = currentFeeBps()
+    const bps = feesEnabled() ? FEE_BPS : 0
     return routesForSymbol(store, sender, runtime.lastBalances, str(symbol, 16, 'symbol'), (Number(amount) || 0) * (1 + bps / 10_000))
   })
 
   handle('send:quote', (input) => {
     requireUnlocked(runtime)
     touch()
-    return quoteTransfer(store, store.settings, transferInput(input))
+    return quoteTransfer(store, store.settings, transferInput(input), sender)
   })
 
   handle('send:execute', async (input) => {

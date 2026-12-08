@@ -6,6 +6,7 @@ import { DEFAULT_SETTINGS, applySettingsPatch, normaliseSettings } from './setti
 import { sameAddress } from './addresses.ts'
 import type {
   Account,
+  PriceAlert,
   Settings,
   PortfolioSnapshot,
   TransferRecord,
@@ -30,6 +31,9 @@ export interface StoreData {
   /** goldfelty.com reporting token. Main process only; never sent to the renderer. */
   accountToken: string | null
   lastReportAt: number
+  /** When every EVM network was last scanned for the user's wallets. */
+  lastDiscoveryAt: number
+  alerts: PriceAlert[]
   wallets: Wallet[]
   connections: WalletConnection[]
   history: PortfolioSnapshot[]
@@ -44,6 +48,8 @@ const empty = (): StoreData => ({
   account: null,
   accountToken: null,
   lastReportAt: 0,
+  lastDiscoveryAt: 0,
+  alerts: [],
   wallets: [],
   connections: [],
   history: [],
@@ -209,6 +215,25 @@ export class Store {
     this.persist()
   }
 
+  get lastDiscoveryAt(): number {
+    return this.d.lastDiscoveryAt ?? 0
+  }
+
+  markDiscovered(at: number): void {
+    this.d.lastDiscoveryAt = at
+    this.persist()
+  }
+
+  // ---- price alerts ------------------------------------------------------
+  get alerts(): PriceAlert[] {
+    return this.d.alerts ?? []
+  }
+
+  setAlerts(alerts: PriceAlert[]): void {
+    this.d.alerts = alerts
+    this.persist()
+  }
+
   // ---- wallets -----------------------------------------------------------
   get wallets(): Wallet[] {
     return this.d.wallets
@@ -313,9 +338,10 @@ export class Store {
     return this.d.priceCache
   }
 
-  cachePrices(prices: Record<string, { price: number; change24h: number }>): void {
+  /** Keyed "currency:id", e.g. "usd:ethereum". Older entries without a currency are never read. */
+  cachePrices(prices: Record<string, { price: number; change24h: number }>, currency: string): void {
     const at = Date.now()
-    for (const [id, value] of Object.entries(prices)) this.d.priceCache[id] = { ...value, at }
+    for (const [id, value] of Object.entries(prices)) this.d.priceCache[`${currency.toLowerCase()}:${id}`] = { ...value, at }
     this.persist()
   }
 

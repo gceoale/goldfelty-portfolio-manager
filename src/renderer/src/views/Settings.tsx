@@ -1,10 +1,10 @@
 import { useEffect, useState, type JSX } from 'react'
-import type { AccountApiStatus, Settings as SettingsT } from '@shared/types.ts'
+import type { AccountApiStatus, PriceAlert, Settings as SettingsT } from '@shared/types.ts'
 import { formatFeeRate } from '@shared/fees.ts'
 import { useApp } from '../state/app.tsx'
 import { useUpdates } from '../state/updates.ts'
 import { Button, Group, Row, Segmented, Spinner, StatusDot, TextInput, Toggle, Toolbar, WalletGlyph } from '../components/ui.tsx'
-import { shortAddress } from '../lib/format.ts'
+import { money, shortAddress } from '../lib/format.ts'
 
 const api = window.goldfelty
 const TERMS_URL = 'https://goldfelty.com/terms/'
@@ -44,6 +44,7 @@ export function Settings(): JSX.Element {
           </Row>
         </Group>
         <Networks settings={settings} update={updateSettings} />
+        <AlertsSection currency={settings.currency} />
         <FeesSection />
         <DataSection />
         <Updates />
@@ -57,7 +58,8 @@ export function Settings(): JSX.Element {
 
 function Connections(): JSX.Element {
   const { connections, wallets, registry, openConnect, run, notify } = useApp()
-  const kindLabel = { browser: 'Browser extension', frame: 'Desktop app', walletconnect: 'Phone, via WalletConnect' } as const
+  const kindLabel = { browser: 'Browser extension', frame: 'Desktop app', walletconnect: 'Phone, via WalletConnect',
+  hardware: 'Hardware wallet, over USB' } as const
   return (
     <Group
       title="Connected wallets"
@@ -78,7 +80,7 @@ function Connections(): JSX.Element {
             detail={
               <>
                 <StatusDot on={c.active} label={c.active ? 'Reachable' : 'Not reachable'} /> {kindLabel[c.kind]} · {count} account{count === 1 ? '' : 's'}
-                {c.active ? '' : c.kind === 'browser' ? ' · open the Goldfelty tab to reach it' : ''}
+                {c.active ? '' : c.kind === 'browser' ? ' · Goldfelty reconnects it when needed' : ''}
               </>
             }
           >
@@ -98,9 +100,12 @@ function Connections(): JSX.Element {
           Connect a wallet…
         </Button>
       </Row>
-      <Row label="Goldfelty browser tab" detail="Browser wallets are reached through a tab Goldfelty opens on this computer.">
+      <Row
+        label="Browser connector"
+        detail="Browser wallets are reached through a small Goldfelty window in your browser. It opens by itself when needed; you never have to keep anything open."
+      >
         <Button small onClick={() => void run(api.connections.openBridge())}>
-          Open tab
+          Reconnect now
         </Button>
       </Row>
     </Group>
@@ -236,19 +241,78 @@ function Networks({ settings, update }: { settings: SettingsT; update: (p: Parti
   const { chains, run } = useApp()
   const [rpc, setRpc] = useState<Record<number, string>>({ ...settings.customRpc })
   const [probe, setProbe] = useState<Record<number, string>>({})
+  const [query, setQuery] = useState('')
+  const [showAll, setShowAll] = useState(false)
+  const [scan, setScan] = useState<{ busy: boolean; text: string | null }>({ busy: false, text: null })
   const test = async (id: number): Promise<void> => {
     setProbe((p) => ({ ...p, [id]: 'Checking…' }))
     const r = await run(api.settings.probeChain(id), null)
     setProbe((p) => ({ ...p, [id]: r?.ok ? `Block ${r.blockNumber}, ${r.latencyMs} ms` : `No answer${r?.error ? `: ${r.error}` : ''}` }))
   }
+  const findMine = async (): Promise<void> => {
+    setScan({ busy: true, text: null })
+    const r = await run(api.settings.scanNetworks(), null)
+    const names = (r?.found ?? []).map((id) => chains.find((c) => c.id === id)?.name).filter(Boolean)
+    setScan({
+      busy: false,
+      text: !r
+        ? null
+        : names.length
+          ? `Turned on ${names.join(', ')}.`
+          : `Checked ${r.scanned} networks. Nothing new${r.unreachable.length ? `; ${r.unreachable.length} didn’t answer and will be tried again tomorrow` : ''}.`
+    })
+  }
+
+  const evmCount = chains.filter((c) => c.family === 'evm').length
+  const q = query.trim().toLowerCase()
+  const isOn = (c: (typeof chains)[number]): boolean => c.family !== 'evm' || settings.enabledChains.includes(c.id)
+  const visible = chains
+    .filter((c) => (q ? c.name.toLowerCase().includes(q) || c.nativeSymbol.toLowerCase() === q || String(c.id) === q : showAll || isOn(c)))
+    .sort((a, b) => Number(isOn(b)) - Number(isOn(a)))
+
   return (
-    <Group title="Networks" footer="Custom endpoints must be https://, or http:// on this computer. They’re tried before the built-in ones.">
-      {chains.map((c) => {
+    <Group
+      title={`Networks (${chains.length})`}
+      footer="Custom endpoints must be https://, or http:// on this computer. They’re tried before the built-in ones."
+    >
+      <Row
+        label="Find my networks"
+        detail={scan.text ?? `Checks all ${evmCount} EVM networks for your wallets’ balances and history, and turns on the ones you use. It also runs once a day.`}
+      >
+        <Button small busy={scan.busy} onClick={() => void findMine()}>
+          Scan now
+        </Button>
+      </Row>
+      <Row label="Search">
+        <TextInput
+          className="input-small"
+          placeholder="Name, symbol or chain id"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          aria-label="Search networks"
+        />
+        {!q ? (
+          <Button small onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Show only on' : `Show all ${chains.length}`}
+          </Button>
+        ) : null}
+      </Row>
+      {visible.length === 0 ? <Row label="No networks match." /> : null}
+      {visible.map((c) => {
         const evm = c.family === 'evm'
         // Other chains are always on: their wallets are only ever on that chain.
-        const on = !evm || settings.enabledChains.includes(c.id)
+        const on = isOn(c)
         return (
-          <Row key={c.id} label={c.name} detail={probe[c.id] ?? (c.testnet ? 'Test network' : !c.canSend ? 'Balances only' : undefined)}>
+          <Row
+            key={c.id}
+            label={
+              <span className="chain-label">
+                <span className="dot" style={{ background: c.color }} aria-hidden />
+                {c.name}
+              </span>
+            }
+            detail={probe[c.id] ?? (c.testnet ? 'Test network' : !c.canSend ? 'Balances only' : `${c.nativeSymbol}${evm ? ` · chain ${c.id}` : ''}`)}
+          >
             {on ? (
               <>
                 <TextInput
@@ -282,6 +346,74 @@ function Networks({ settings, update }: { settings: SettingsT; update: (p: Parti
 
 /* ---- fees and terms --------------------------------------------------------------- */
 
+/* ---- price alerts ---------------------------------------------------------------- */
+
+function AlertsSection({ currency }: { currency: SettingsT['currency'] }): JSX.Element {
+  const { tokens, portfolio, run } = useApp()
+  const [alerts, setAlerts] = useState<PriceAlert[]>([])
+  const held = (portfolio?.holdings ?? []).map((h) => h.symbol)
+  const symbols = [...new Set([...held, ...tokens.filter((t) => t.priceId).map((t) => t.symbol.toUpperCase())])]
+  const [symbol, setSymbol] = useState(held[0] ?? 'ETH')
+  const [direction, setDirection] = useState<'above' | 'below'>('above')
+  const [price, setPrice] = useState('')
+  const now = portfolio?.holdings.find((h) => h.symbol === symbol)?.price
+
+  const load = async (): Promise<void> => {
+    const r = await api.alerts.list()
+    if (r.ok) setAlerts(r.data)
+  }
+  useEffect(() => {
+    void load()
+    return api.events.onAlertsChanged(() => void load())
+  }, [])
+
+  const add = async (): Promise<void> => {
+    const r = await run(api.alerts.add({ symbol, direction, price: Number(price) }))
+    if (r) {
+      setPrice('')
+      void load()
+    }
+  }
+
+  return (
+    <Group title="Price alerts" footer="Goldfelty checks prices each time it refreshes and tells you once, with a notification, when a level is crossed.">
+      {alerts.map((a) => (
+        <Row
+          key={a.id}
+          label={`${a.symbol} ${a.direction} ${money(a.price, a.currency)}`}
+          detail={a.firedAt ? `Reached ${new Date(a.firedAt).toLocaleString()}` : 'Waiting'}
+        >
+          <Button small onClick={() => void run(api.alerts.remove(a.id)).then(() => load())}>
+            Remove
+          </Button>
+        </Row>
+      ))}
+      <Row label="New alert" detail={now ? `${symbol} is ${money(now, currency)} now.` : undefined}>
+        <select className="input-small" value={symbol} onChange={(e) => setSymbol(e.target.value)} aria-label="Asset">
+          {symbols.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <Segmented
+          label="Direction"
+          value={direction}
+          options={[
+            { value: 'above', label: 'Above' },
+            { value: 'below', label: 'Below' }
+          ]}
+          onChange={setDirection}
+        />
+        <TextInput className="input-small" inputMode="decimal" placeholder={`Price (${currency})`} value={price} onChange={(e) => setPrice(e.target.value)} aria-label="Price" />
+        <Button small variant="primary" disabled={!(Number(price) > 0)} onClick={() => void add()}>
+          Add
+        </Button>
+      </Row>
+    </Group>
+  )
+}
+
 function FeesSection(): JSX.Element {
   const { fee } = useApp()
   return (
@@ -290,13 +422,13 @@ function FeesSection(): JSX.Element {
         label="Goldfelty fee"
         detail={
           fee?.enabled
-            ? `${formatFeeRate(fee.bps)} of each token you send through Goldfelty, on networks where it applies. It is shown before every send and approved in your wallet: inside the same transaction on Bitcoin and Solana, as its own transaction elsewhere.`
+            ? `${fee.schedule[0].toUpperCase()}${fee.schedule.slice(1)}, worked out from the dollar value of each send. It's shown before every send and approved in your wallet, in one approval wherever the wallet allows. Testnets are free.`
             : 'This build charges no fee.'
         }
       >
-        <strong>{fee?.enabled ? formatFeeRate(fee.bps) : '0%'}</strong>
+        <strong>{fee?.enabled ? `${formatFeeRate(fee.maxBps * 100)}–${formatFeeRate((fee.tiers[fee.tiers.length - 1]?.bps ?? 0) * 100)}` : '0%'}</strong>
       </Row>
-      <Row label="Terms of Service" detail="The fee is a fixed 0.5%, built into the app.">
+      <Row label="Terms of Service" detail={`The fee schedule is built into the app; nothing outside it can raise it. Max $${fee?.capUsd ?? 150} per send.`}>
         <Button small onClick={() => void api.app.openExternal(TERMS_URL)}>
           Read
         </Button>

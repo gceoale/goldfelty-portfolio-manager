@@ -100,7 +100,13 @@ const server = createServer((req, res) => {
       return json({ result: true, txid: tx.txID })
     }
     if (url === '/tron/wallet/getaccount') return json({ balance: 500_000_000 })
-    if (url === '/prices/simple/price' || url.startsWith('/prices')) return json({})
+    if (url.startsWith('/prices')) {
+      // Fixed USD prices, so the fee schedule has something to work from.
+      const PRICES = { bitcoin: 100_000, tether: 1, 'usd-coin': 1, ethereum: 2_000, solana: 150, tron: 0.3 }
+      const ids = (new URL(url, 'http://x').searchParams.get('ids') ?? '').split(',')
+      const cur = new URL(url, 'http://x').searchParams.get('vs_currencies') ?? 'usd'
+      return json(Object.fromEntries(ids.filter((id) => PRICES[id]).map((id) => [id, { [cur]: PRICES[id], [`${cur}_24h_change`]: 0 }])))
+    }
     json({}, 404)
   })
 })
@@ -404,7 +410,8 @@ test('send flow: Bitcoin fee rides in the same transaction, to the BTC fee addre
   const { store, wallet } = storeWith(t, conn('utxo', 'btc:test', w.address, -1, { publicKeys: { [w.address]: w.publicKey } }))
   const to = someone()
   const quote = await quoteTransfer(store, SEND_SETTINGS, { walletId: wallet.id, tokenKey: native(-1).key, to, amount: '0.01' })
-  assert.equal(quote.fee.bps, 50)
+  assert.equal(quote.fee.ppm, 5_000, '0.5% on a $1,000 send')
+  assert.equal(quote.approvals, 'one')
   assert.equal(quote.fee.recipient, owner)
   assert.ok(quote.networkFee > 0)
 
@@ -415,7 +422,7 @@ test('send flow: Bitcoin fee rides in the same transaction, to the BTC fee addre
     signSolana: async () => assert.fail(),
     signTron: async () => assert.fail()
   }
-  const result = await executeTransfer(store, SEND_SETTINGS, sender, { walletId: wallet.id, tokenKey: native(-1).key, to, amount: '0.01', feeBps: 50 })
+  const result = await executeTransfer(store, SEND_SETTINGS, sender, { walletId: wallet.id, tokenKey: native(-1).key, to, amount: '0.01', feeUnits: quote.fee.units })
   const tx = state.btcBroadcast.at(-1)
   assert.equal(result.hash, tx.getId())
   assert.equal(result.fee.status, 'sent')
@@ -445,7 +452,7 @@ test('send flow: Tron sends the fee as a second transaction after the transfer',
     signSolana: async () => assert.fail(),
     signTron: async (_c, tx) => (signed.push(decodeTronRaw(tx.raw_data_hex)), signTron(tx, me.w))
   }
-  const result = await executeTransfer(store, SEND_SETTINGS, sender, { walletId: wallet.id, tokenKey: usdt.key, to: friend, amount: '200', feeBps: 50 })
+  const result = await executeTransfer(store, SEND_SETTINGS, sender, { walletId: wallet.id, tokenKey: usdt.key, to: friend, amount: '200', feeUnits: '1000000' })
   assert.equal(signed.length, 2)
   assert.ok(signed[0].data.includes(tronToHex20(friend)))
   assert.ok(signed[1].data.includes(tronToHex20(owner)))

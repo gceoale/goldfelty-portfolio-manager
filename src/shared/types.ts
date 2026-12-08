@@ -15,7 +15,7 @@
  * - `readonly`: an address carried over from an earlier version that nothing
  *   can sign for. Shown so balances are not hidden, never offered as a route.
  */
-export type WalletKind = 'browser' | 'frame' | 'walletconnect' | 'readonly'
+export type WalletKind = 'browser' | 'frame' | 'walletconnect' | 'hardware' | 'readonly'
 
 export function canSign(kind: WalletKind): boolean {
   return kind !== 'readonly'
@@ -49,7 +49,7 @@ export interface Wallet {
 /** A live or remembered link to a wallet application. */
 export interface WalletConnection {
   id: string
-  kind: 'browser' | 'frame' | 'walletconnect'
+  kind: 'browser' | 'frame' | 'walletconnect' | 'hardware'
   name: string
   /** Registry id, or the EIP-6963 rdns for wallets not in the registry. */
   providerId: string
@@ -72,6 +72,9 @@ export interface WalletConnection {
   topic: string | null
   /** Public keys the wallet shared, by address (Bitcoin-family wallets). */
   publicKeys?: Record<string, string>
+  /** Hardware wallets: which device, and each account's derivation path, by address. */
+  device?: 'ledger' | 'trezor'
+  paths?: Record<string, string>
 }
 
 /** A wallet the bridge page has seen announce itself in the user's browser. */
@@ -133,6 +136,21 @@ export interface Chain {
    * wallet offers apps a documented way to request a payment.
    */
   canSend: boolean
+}
+
+/** An EVM network as listed in shared/evmChains.ts, before the defaults are filled in. */
+export interface EvmChainSeed {
+  id: number
+  key: string
+  name: string
+  nativeSymbol: string
+  nativeName: string
+  decimals: number
+  /** CoinGecko id of the native coin. */
+  priceId: string
+  explorer: string
+  color: string
+  rpcUrls: string[]
 }
 
 export interface TokenDef {
@@ -199,6 +217,8 @@ export interface Portfolio {
   history: PortfolioSnapshot[]
   updatedAt: number
   degraded: boolean
+  /** Last known figures from this computer, shown while a refresh runs. */
+  cached?: boolean
 }
 
 export type HistoryRange = '24h' | '7d' | '30d' | '1y' | 'all'
@@ -219,6 +239,8 @@ export interface Settings {
   currency: 'USD' | 'EUR' | 'GBP' | 'JPY' | 'AUD' | 'CAD'
   autoLockMinutes: number
   hideBalances: boolean
+  /** Leave holdings worth under 1 of the display currency out of the overview. */
+  hideSmallBalances: boolean
   refreshIntervalSeconds: number
   priceProviderUrl: string
   customRpc: Record<number, string>
@@ -284,6 +306,8 @@ export interface UpgradeNotice {
 export interface SendQuote {
   tokenKey: string
   symbol: string
+  /** The ENS name the user typed, when they typed one; `to` is what it resolved to. */
+  toName: string | null
   chainId: number
   chainName: string
   walletId: string
@@ -298,15 +322,28 @@ export interface SendQuote {
   totalValue: number
   /** Goldfelty's fee, when one applies. Shown before anything is sent. */
   fee: QuotedFee | null
+  /**
+   * How the wallet will be asked: 'one' when the transfer and fee go in a
+   * single approval (Bitcoin, Solana, and EVM wallets that batch calls),
+   * 'two' when the fee is its own transaction afterwards.
+   */
+  approvals: 'one' | 'two'
   warnings: string[]
 }
 
 export interface QuotedFee {
-  /** Basis points: 50 is 0.5%. Sent back with the transfer to pin the rate. */
-  bps: number
+  /** Effective rate in parts per million: 5000 is 0.5%. */
+  ppm: number
+  /** The fee in base units. Sent back with the transfer: nothing more is ever charged. */
+  units: string
   amount: number
   symbol: string
+  /** In the display currency. */
   value: number
+  /** In USD, which the schedule and its cap are set in. */
+  usd: number
+  /** True when the $150 cap is what set the fee. */
+  capped: boolean
   recipient: string
 }
 
@@ -390,3 +427,29 @@ export interface PendingConnection {
 }
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string; code?: string }
+
+/** Tell me when an asset's price goes above or below a level. Fires once. */
+export interface PriceAlert {
+  id: string
+  symbol: string
+  priceId: string
+  direction: 'above' | 'below'
+  price: number
+  currency: Settings['currency']
+  createdAt: number
+  /** When it fired; it stays listed, marked done, until removed. */
+  firedAt: number | null
+}
+
+/** Whether this build charges a send fee, and on what schedule. */
+export interface FeeInfo {
+  enabled: boolean
+  /** The highest marginal rate, in basis points. */
+  maxBps: number
+  tiers: Array<{ upToUsd: number | null; bps: number }>
+  capUsd: number
+  /** The schedule in a sentence. */
+  schedule: string
+  recipient: string | null
+  recipients: Record<'evm' | 'utxo' | 'solana' | 'tron', string | null>
+}

@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  FeeInfo,
+  PriceAlert,
   Account,
   AccountApiStatus,
   AppStatus,
@@ -43,7 +45,9 @@ const EVENTS = new Set([
   'connections:progress',
   'connections:approved',
   'connections:failed',
-  'updates:changed'
+  'updates:changed',
+  'hardware:pin',
+  'alerts:changed'
 ])
 
 function on(channel: string, listener: (payload: unknown) => void): Unsubscribe {
@@ -62,7 +66,7 @@ const api = {
     openExternal: (url: string) => call<boolean>('app:openExternal', url),
     copy: (text: string) => call<boolean>('app:copy', text),
     reference: () => call<{ chains: Chain[]; tokens: TokenDef[]; registry: RegistryWallet[]; maxWallets: number }>('app:reference'),
-    feeInfo: () => call<{ enabled: boolean; bps: number; recipient: string | null }>('app:feeInfo'),
+    feeInfo: () => call<FeeInfo>('app:feeInfo'),
     dismissUpgradeNotice: () => call<boolean>('app:dismissUpgradeNotice'),
     showBackup: () => call<boolean>('app:showBackup')
   },
@@ -101,6 +105,19 @@ const api = {
     /** Read-only: for wallets like Exodus that can't connect. */
     track: (input: { address: string; label?: string; providerId?: string | null }) => call<Wallet>('wallets:track', input)
   },
+  alerts: {
+    list: () => call<PriceAlert[]>('alerts:list'),
+    add: (input: { symbol: string; direction: 'above' | 'below'; price: number }) => call<PriceAlert>('alerts:add', input),
+    remove: (id: string) => call<boolean>('alerts:remove', id)
+  },
+  hardware: {
+    /** Five addresses from a plugged-in Ledger or Trezor, starting at `start`. */
+    accounts: (device: 'ledger' | 'trezor', start: number) => call<Array<{ address: string; path: string }>>('hardware:accounts', device, start),
+    connect: (device: 'ledger' | 'trezor', accounts: Array<{ address: string; path: string }>) =>
+      call<{ connection: WalletConnection; wallets: Wallet[] }>('hardware:connect', device, accounts),
+    /** Positions pressed on the scrambled keypad, or null to cancel. */
+    answerPin: (id: string, pin: string | null) => call<boolean>('hardware:answerPin', id, pin)
+  },
   connections: {
     list: () => call<WalletConnection[]>('connections:list'),
     bridge: () => call<BridgeStatus>('connections:bridge'),
@@ -114,14 +131,18 @@ const api = {
   },
   portfolio: {
     load: (range: HistoryRange) => call<Portfolio>('portfolio:load', range),
+    /** Last known figures, without touching the network. */
+    cached: (range: HistoryRange) => call<Portfolio>('portfolio:cached', range),
+    /** Save holdings or activity as CSV; false if the user cancelled. */
+    exportCsv: (kind: 'holdings' | 'activity') => call<boolean>('export:csv', kind),
     transfers: () => call<TransferRecord[]>('portfolio:transfers')
   },
   send: {
     assets: () => call<SendableAsset[]>('send:assets'),
     routes: (symbol: string, amount?: number) => call<RouteOption[]>('send:routes', symbol, amount),
     quote: (input: { walletId: string; tokenKey: string; to: string; amount: string }) => call<SendQuote>('send:quote', input),
-    /** `feeBps` is the rate shown on the review screen; the main process refuses to charge more. */
-    execute: (input: { walletId: string; tokenKey: string; to: string; amount: string; feeBps: number }) => call<SendResult>('send:execute', input)
+    /** `feeUnits` is the fee the review screen showed, in base units; the main process never charges more. */
+    execute: (input: { walletId: string; tokenKey: string; to: string; amount: string; feeUnits: string }) => call<SendResult>('send:execute', input)
   },
   receive: {
     assets: () => call<ReceivableAsset[]>('receive:assets'),
@@ -134,6 +155,8 @@ const api = {
     probeChain: (chainId: number) =>
       call<{ ok: boolean; blockNumber?: number; latencyMs?: number; error?: string }>('settings:probeChain', chainId),
     resetData: (password: string) => call<boolean>('settings:resetData', password),
+    /** Look on every network for the wallets' funds and history, and turn on the ones in use. */
+    scanNetworks: () => call<{ found: number[]; scanned: number; unreachable: number[] }>('networks:scan'),
     dataFolder: () => call<boolean>('settings:dataFolder')
   },
   events: {
@@ -143,6 +166,8 @@ const api = {
     onPortfolioInvalidate: (fn: () => void): Unsubscribe => on('portfolio:invalidate', () => fn()),
     onConnectionsChanged: (fn: () => void): Unsubscribe => on('connections:changed', () => fn()),
     onConnectProgress: (fn: (stage: ConnectStage) => void): Unsubscribe => on('connections:progress', (p) => fn(p as ConnectStage)),
+    onAlertsChanged: (fn: () => void): Unsubscribe => on('alerts:changed', () => fn()),
+    onHardwarePin: (fn: (id: string) => void): Unsubscribe => on('hardware:pin', (p) => fn(String((p as { id?: string })?.id ?? ''))),
     onConnectionApproved: (fn: (payload: Connected) => void): Unsubscribe => on('connections:approved', (p) => fn(p as Connected)),
     onConnectionFailed: (fn: (message: string) => void): Unsubscribe =>
       on('connections:failed', (p) => fn(String((p as { message?: string })?.message ?? 'The connection failed.')))

@@ -1,4 +1,5 @@
 import type { Chain, ChainFamily, TokenDef } from './types.ts'
+import { MORE_EVM_CHAINS } from './evmChains.ts'
 
 type EvmSeed = Omit<Chain, 'family' | 'explorerTx' | 'canSend'>
 
@@ -215,8 +216,25 @@ const OTHER_CHAINS: Chain[] = [
   }
 ]
 
+/** Short labels for the networks above; the rest use their native symbol. */
+const MORE_PRICE_IDS = new Map(MORE_EVM_CHAINS.map((c) => [c.id, c.priceId]))
+
+const MORE_SEEDS: EvmSeed[] = MORE_EVM_CHAINS.map((c) => ({
+  id: c.id,
+  key: c.key,
+  name: c.name,
+  shortName: c.nativeSymbol.toUpperCase(),
+  nativeSymbol: c.nativeSymbol,
+  nativeName: c.nativeName,
+  decimals: c.decimals,
+  rpcUrls: c.rpcUrls,
+  explorer: c.explorer,
+  color: c.color,
+  testnet: false
+}))
+
 export const CHAINS: Chain[] = [
-  ...EVM_SEEDS.map<Chain>((c) => ({ ...c, family: 'evm', explorerTx: `${c.explorer}/tx/{hash}`, canSend: true })),
+  ...[...EVM_SEEDS, ...MORE_SEEDS].map<Chain>((c) => ({ ...c, family: 'evm', explorerTx: `${c.explorer}/tx/{hash}`, canSend: true })),
   ...OTHER_CHAINS
 ]
 
@@ -306,7 +324,41 @@ const ERC20_SEEDS: Erc20Seed[] = [
   { chainId: 56, address: '0x2170Ed0880ac9A755fd29B2688956BD959F933F8', symbol: 'ETH', name: 'Binance-Peg Ether', decimals: 18, priceId: 'ethereum', color: '#6b7fd7' },
   // Avalanche
   { chainId: 43114, address: '0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
-  { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' }
+  { chainId: 43114, address: '0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  // Stablecoins on more networks. Each contract's symbol and decimals were
+  // read from the chain itself when this list was made.
+  { chainId: 59144, address: '0x176211869cA2b568f2A7D4EE941E073a821EE1ff', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 59144, address: '0xA219439258ca9da29E9Cc4cE5596924745e12B93', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 324, address: '0x1d17CBcF0D6D143135aE902365D2E5e2A16538D4', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 324, address: '0x493257fD37EDB34451f62EDf8D2a0C418852bA4C', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 534352, address: '0x06eFdBFf2a14a7c8E15944D1F4A48F9F95F663A4', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 534352, address: '0xf55BEC9cafDbE8730f096Aa55dad6D22d44099Df', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 5000, address: '0x09Bc4E0D864854c6aFB6eB9A9cdF58aC190D0dF9', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 5000, address: '0x201EBa5CC46D216Ce6DC03F6a759e8E766e956aE', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 100, address: '0x2a22f9c3b484c3629090FeED35F17Ff8F88f76F0', symbol: 'USDC', name: 'USD Coin (bridged)', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 100, address: '0x4ECaBa5870353805a9F068101A40E0f32ed605C6', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 42220, address: '0xcebA9300f2b948710d2653dD7B07f33A8B32118C', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 42220, address: '0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 146, address: '0x29219dd400f2Bf60E5a23d13Be72B486D4038894', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 130, address: '0x078D782b760474a361dDA0AF3839290b0EF57AD6', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 204, address: '0x9e5AAC1Ba1a2e6aEd6b32689DFcF62A509Ca96f3', symbol: 'USDT', name: 'Tether USD', decimals: 18, priceId: 'tether', color: '#26a17b' },
+  { chainId: 8217, address: '0xd077a400968890eacc75cdc901f0356c943e4fdb', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 25, address: '0xc21223249CA28397B4B6541dfFaEcC539BfF0c59', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 80094, address: '0x549943e04f40284185054145c6E4e9568C1D3241', symbol: 'USDC', name: 'USD Coin (bridged)', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 480, address: '0x79A02482A880bCE3F13e09Da970dC34db4CD24d1', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 1329, address: '0x3894085Ef7Ff0f0aeDf52E2A2704928d1Ec074F1', symbol: 'USDC', name: 'USD Coin (bridged)', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 999, address: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb', symbol: 'USDT', name: 'Tether USD (bridged)', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 9745, address: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb', symbol: 'USDT', name: 'Tether USD (bridged)', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 57073, address: '0x0200C29006150606B650577BBE7B6248F58470c1', symbol: 'USDT', name: 'Tether USD (bridged)', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 8453, address: '0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2', symbol: 'USDT', name: 'Tether USD', decimals: 6, priceId: 'tether', color: '#26a17b' },
+  { chainId: 143, address: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 1, address: '0x6c3ea9036406852006290770BEdFcAbA0e23A0e8', symbol: 'PYUSD', name: 'PayPal USD', decimals: 6, priceId: 'paypal-usd', color: '#0070e0' },
+  { chainId: 1, address: '0x4c9EDD5852cd905f086C759E8383e09bff1E68B3', symbol: 'USDe', name: 'Ethena USDe', decimals: 18, priceId: 'ethena-usde', color: '#111111' },
+  { chainId: 13371, address: '0x6de8aCC0D406837030CE4dd28e7c08C5a96a30d2', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 1088, address: '0xEA32A96608495e54156Ae48931A7c20f0dcc1a21', symbol: 'USDC', name: 'USD Coin (bridged)', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 2020, address: '0x0B7007c13325C48911F73A2daD5FA5dCBf808aDc', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 167000, address: '0x07d83526730c7438048D55A4fc0b850e2aaB6f0b', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' },
+  { chainId: 34443, address: '0xd988097fb8612cc24eeC14542bC03424c656005f', symbol: 'USDC', name: 'USD Coin', decimals: 6, priceId: 'usd-coin', color: '#2775ca' }
 ]
 
 /** Tokens on chains that aren't EVM: SPL tokens on Solana, TRC-20 on Tron. */
@@ -338,7 +390,7 @@ export const TOKENS: TokenDef[] = [
     symbol: chain.nativeSymbol,
     name: chain.nativeName,
     decimals: chain.decimals,
-    priceId: chain.testnet ? null : (NATIVE_PRICE_IDS[chain.nativeSymbol] ?? null),
+    priceId: chain.testnet ? null : (MORE_PRICE_IDS.get(chain.id) ?? NATIVE_PRICE_IDS[chain.nativeSymbol] ?? null),
     color: chain.color
   })),
   ...[...ERC20_SEEDS, ...OTHER_TOKEN_SEEDS].map<TokenDef>((t) => ({

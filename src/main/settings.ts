@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   currency: 'USD',
   autoLockMinutes: 10,
   hideBalances: false,
+  hideSmallBalances: false,
   refreshIntervalSeconds: 60,
   priceProviderUrl: 'https://api.coingecko.com/api/v3',
   customRpc: {},
@@ -71,6 +72,7 @@ export function applySettingsPatch(current: Settings, patch: unknown): Settings 
   if ('currency' in p && CURRENCIES.has(p.currency as Settings['currency'])) next.currency = p.currency as Settings['currency']
   if ('autoLockMinutes' in p) next.autoLockMinutes = clampInt(p.autoLockMinutes, AUTO_LOCK_LIMITS.min, AUTO_LOCK_LIMITS.max, current.autoLockMinutes)
   if ('hideBalances' in p && typeof p.hideBalances === 'boolean') next.hideBalances = p.hideBalances
+  if ('hideSmallBalances' in p && typeof p.hideSmallBalances === 'boolean') next.hideSmallBalances = p.hideSmallBalances
   if ('refreshIntervalSeconds' in p) {
     next.refreshIntervalSeconds = clampInt(p.refreshIntervalSeconds, REFRESH_LIMITS.min, REFRESH_LIMITS.max, current.refreshIntervalSeconds)
   }

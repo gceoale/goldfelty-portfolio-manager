@@ -78,7 +78,7 @@ function Welcome({ onNext }: { onNext: () => void }): JSX.Element {
           <button type="button" className="link" onClick={() => void api.app.openExternal(TERMS_URL)}>
             Terms of Service
           </button>
-          , including the fixed 0.5% fee on tokens sent through Goldfelty.
+          , including the send fee: 0.5% of the first $10,000, 0.3% above, at most $150 a send.
         </span>
       </label>
       <div className="setup-actions">

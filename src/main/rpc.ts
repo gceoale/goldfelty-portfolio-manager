@@ -64,45 +64,88 @@ export class RpcUnavailableError extends Error {
   }
 }
 
+/** How long to wait on one endpoint before also asking the next. */
+const HEDGE_AFTER_MS = 2_500
+
+async function batchAt(url: string, calls: RpcCall[]): Promise<Array<string | null>> {
+  const results: Array<string | null> = new Array(calls.length).fill(null)
+  // Keep batches modest; public endpoints reject very large payloads.
+  const CHUNK = 100
+  for (let offset = 0; offset < calls.length; offset += CHUNK) {
+    const slice = calls.slice(offset, offset + CHUNK)
+    const payload = slice.map((call, i) => ({ jsonrpc: '2.0', id: offset + i, method: call.method, params: call.params }))
+    const raw = (await post(url, payload)) as Array<{ id: number; result?: string; error?: unknown }>
+    if (!Array.isArray(raw)) throw new Error('malformed batch response')
+    for (const entry of raw) {
+      // A per-call error (e.g. a token that is not a contract here) is not
+      // an endpoint failure: record null and carry on.
+      if (typeof entry?.id === 'number' && entry.id >= offset && entry.id < offset + slice.length) {
+        results[entry.id] = entry.error ? null : (entry.result ?? null)
+      }
+    }
+  }
+  return results
+}
+
 /**
  * Run a batch of JSON-RPC calls against the first endpoint that answers.
  * Batching matters here: a 50-wallet portfolio across 5 chains and 8 tokens is
  * thousands of `balanceOf` reads, and one round trip per chain keeps it quick.
+ *
+ * Endpoints are hedged: if the first hasn't answered in a couple of seconds,
+ * the next is asked too, and whichever answers first wins. A slow public
+ * endpoint costs seconds rather than a full timeout.
  */
 export async function rpcBatch(chainId: number, calls: RpcCall[], settings: Settings): Promise<Array<string | null>> {
   if (calls.length === 0) return []
   const endpoints = endpointsFor(chainId, settings)
-  let lastError = 'no endpoints configured'
+  if (endpoints.length === 0) throw new RpcUnavailableError(chainId, 'no endpoints configured')
 
-  for (const url of endpoints) {
-    try {
-      const results: Array<string | null> = new Array(calls.length).fill(null)
-      // Keep batches modest; public endpoints reject very large payloads.
-      const CHUNK = 100
-      for (let offset = 0; offset < calls.length; offset += CHUNK) {
-        const slice = calls.slice(offset, offset + CHUNK)
-        const payload = slice.map((call, i) => ({
-          jsonrpc: '2.0',
-          id: offset + i,
-          method: call.method,
-          params: call.params
-        }))
-        const raw = (await post(url, payload)) as Array<{ id: number; result?: string; error?: unknown }>
-        if (!Array.isArray(raw)) throw new Error('malformed batch response')
-        for (const entry of raw) {
-          // A per-call error (e.g. a token that is not a contract here) is not
-          // an endpoint failure — record null and carry on.
-          results[entry.id] = entry.error ? null : (entry.result ?? null)
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let failures = 0
+    let lastError = 'no endpoints configured'
+    const timers: Array<ReturnType<typeof setTimeout>> = []
+    const finish = (): void => timers.forEach(clearTimeout)
+
+    const tryAt = (index: number): void => {
+      if (settled || index >= endpoints.length) return
+      const url = endpoints[index]
+      batchAt(url, calls).then(
+        (results) => {
+          markHealthy(url)
+          if (settled) return
+          settled = true
+          finish()
+          resolve(results)
+        },
+        (error) => {
+          markFailed(url)
+          lastError = error instanceof Error ? error.message : String(error)
+          failures++
+          if (settled) return
+          if (failures >= endpoints.length) {
+            settled = true
+            finish()
+            reject(new RpcUnavailableError(chainId, lastError))
+          } else {
+            // A failure moves straight on to the next endpoint not yet asked.
+            tryAt(started++)
+          }
         }
-      }
-      markHealthy(url)
-      return results
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error)
-      markFailed(url)
+      )
     }
-  }
-  throw new RpcUnavailableError(chainId, lastError)
+
+    let started = 1
+    tryAt(0)
+    for (let i = 1; i < endpoints.length; i++) {
+      timers.push(
+        setTimeout(() => {
+          if (!settled && started <= i) tryAt(started++)
+        }, HEDGE_AFTER_MS * i)
+      )
+    }
+  })
 }
 
 const providers = new Map<string, JsonRpcProvider>()

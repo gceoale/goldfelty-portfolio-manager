@@ -180,7 +180,7 @@ test('a wallet declining is reported as declined, with nothing recorded', async 
     }
   }
   await assert.rejects(
-    executeTransfer(store, DEFAULT_SETTINGS, declining, { walletId: mm.id, tokenKey: ETH, to: B, amount: '0.1', feeBps: 0 }),
+    executeTransfer(store, DEFAULT_SETTINGS, declining, { walletId: mm.id, tokenKey: ETH, to: B, amount: '0.1', feeUnits: '0' }),
     (e) => e.code === 'DECLINED'
   )
   assert.equal(store.transfers.length, 0)
@@ -192,7 +192,7 @@ test('refuses bad amounts and recipients before asking the wallet anything', asy
   let asked = false
   const spy = { isReachable: () => true, sendTransaction: async () => ((asked = true), '0x') }
   for (const [to, amount] of [[B, '0'], [B, '-1'], [B, '1e999999'], ['0x1234', '1'], [B, 'abc']]) {
-    await assert.rejects(executeTransfer(store, DEFAULT_SETTINGS, spy, { walletId: mm.id, tokenKey: ETH, to, amount, feeBps: 0 }))
+    await assert.rejects(executeTransfer(store, DEFAULT_SETTINGS, spy, { walletId: mm.id, tokenKey: ETH, to, amount, feeUnits: '0' }))
   }
   assert.equal(asked, false)
 })

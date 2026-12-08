@@ -3,7 +3,7 @@ import type { Store } from './store.ts'
 import { fetchPrices } from './prices.ts'
 import { rpcBatch } from './rpc.ts'
 import { erc20Interface } from './erc20.ts'
-import { CHAIN_BY_ID, TOKENS, getChain } from '../shared/chains.ts'
+import { CHAIN_BY_ID, TOKENS, TOKEN_BY_KEY, getChain } from '../shared/chains.ts'
 import { readBalances } from './backends/balances.ts'
 import type {
   AssetHolding,
@@ -169,13 +169,13 @@ export async function loadPortfolio(store: Store, range: HistoryRange = '24h'): 
     }
   }
 
-  const priceIds = [...new Set(balances.map((b) => TOKENS.find((t) => t.key === b.tokenKey)?.priceId).filter((id): id is string => !!id))]
+  const priceIds = [...new Set(balances.map((b) => TOKEN_BY_KEY.get(b.tokenKey)?.priceId).filter((id): id is string => !!id))]
   const prices = await fetchPrices(priceIds, settings, store)
   if (priceIds.some((id) => prices[id]?.stale)) degraded = true
 
   const holdings = rollUp(balances, wallets, prices)
   for (const balance of balances) {
-    const token = TOKENS.find((t) => t.key === balance.tokenKey)
+    const token = TOKEN_BY_KEY.get(balance.tokenKey)
     const price = token?.priceId ? (prices[token.priceId]?.price ?? 0) : 0
     balance.value = balance.amount * price
   }
@@ -206,6 +206,64 @@ export async function loadPortfolio(store: Store, range: HistoryRange = '24h'): 
   }
 }
 
+/**
+ * The portfolio as last seen: cached balances and prices, no network at all.
+ * Shown the moment the app unlocks, while the real refresh runs.
+ */
+export function loadCachedPortfolio(store: Store, range: HistoryRange = '24h'): Portfolio {
+  const settings = store.settings
+  const currency = settings.currency.toLowerCase()
+  const wallets = store.activeWallets()
+  const enabled = new Set(settings.enabledChains)
+  const balances: Balance[] = []
+  for (const wallet of wallets) {
+    for (const chainId of wallet.chainIds) {
+      const chain = CHAIN_BY_ID.get(chainId)
+      if (!chain || (chain.family === 'evm' && !enabled.has(chainId))) continue
+      for (const token of tokensForWallet(wallet, chainId)) {
+        const raw = store.cachedBalance(wallet.id, token.key)?.raw
+        if (!raw || raw === '0') continue
+        balances.push({
+          walletId: wallet.id,
+          tokenKey: token.key,
+          chainId,
+          symbol: token.symbol,
+          raw,
+          amount: Number(formatUnits(raw, token.decimals)),
+          value: 0,
+          stale: true
+        })
+      }
+    }
+  }
+  const cachedPrices = store.cachedPrices()
+  const prices: Record<string, { price: number; change24h: number }> = {}
+  for (const b of balances) {
+    const id = TOKEN_BY_KEY.get(b.tokenKey)?.priceId
+    const hit = id ? cachedPrices[`${currency}:${id}`] : undefined
+    if (id && hit) prices[id] = { price: hit.price, change24h: hit.change24h }
+  }
+  const holdings = rollUp(balances, wallets, prices)
+  for (const balance of balances) {
+    const id = TOKEN_BY_KEY.get(balance.tokenKey)?.priceId
+    balance.value = balance.amount * (id ? (prices[id]?.price ?? 0) : 0)
+  }
+  const total = holdings.reduce((sum, h) => sum + h.value, 0)
+  const history = store.history
+  const { change, changePct } = computeChange(history, total, range)
+  return {
+    total,
+    change,
+    changePct,
+    holdings,
+    balances,
+    history: sliceHistory(history, range),
+    updatedAt: history.at(-1)?.at ?? 0,
+    degraded: true,
+    cached: true
+  }
+}
+
 function rollUp(
   balances: Balance[],
   wallets: Wallet[],
@@ -215,7 +273,7 @@ function rollUp(
   const walletById = new Map(wallets.map((w) => [w.id, w]))
 
   for (const balance of balances) {
-    const token = TOKENS.find((t) => t.key === balance.tokenKey)
+    const token = TOKEN_BY_KEY.get(balance.tokenKey)
     const wallet = walletById.get(balance.walletId)
     if (!token || !wallet) continue
     const quote = token.priceId ? prices[token.priceId] : undefined

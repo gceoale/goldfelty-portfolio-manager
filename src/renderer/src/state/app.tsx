@@ -20,11 +20,8 @@ export interface Toast {
   body?: string
 }
 
-export interface FeeInfo {
-  enabled: boolean
-  bps: number
-  recipient: string | null
-}
+export type { FeeInfo } from '@shared/types.ts'
+import type { FeeInfo } from '@shared/types.ts'
 
 export type Page =
   | { name: 'overview' }
@@ -121,22 +118,29 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     return result.ok ? result.data : null
   }, [])
 
-  const refreshPortfolio = useCallback(
-    async (next?: HistoryRange) => {
-      if (loadingPortfolio.current) return
-      loadingPortfolio.current = true
-      setRefreshing(true)
-      try {
-        const [p, t] = await Promise.all([api.portfolio.load(next ?? rangeRef.current), api.portfolio.transfers()])
-        if (p.ok) setPortfolio(p.data)
-        if (t.ok) setTransfers(t.data)
-      } finally {
-        loadingPortfolio.current = false
-        setRefreshing(false)
-      }
-    },
-    []
-  )
+  const again = useRef(false)
+  const refreshPortfolio = useCallback(async (next?: HistoryRange): Promise<void> => {
+    // One refresh at a time; a request that arrives mid-refresh runs right after, not never.
+    if (loadingPortfolio.current) {
+      again.current = true
+      return
+    }
+    loadingPortfolio.current = true
+    setRefreshing(true)
+    try {
+      const [p, t] = await Promise.all([api.portfolio.load(next ?? rangeRef.current), api.portfolio.transfers()])
+      if (p.ok) setPortfolio(p.data)
+      if (t.ok) setTransfers(t.data)
+    } finally {
+      loadingPortfolio.current = false
+      setRefreshing(false)
+    }
+    if (again.current) {
+      again.current = false
+      await refreshPortfolio()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const refreshData = useCallback(async () => {
     const [s, w, c, f] = await Promise.all([api.settings.get(), api.wallets.list(), api.connections.list(), api.app.feeInfo()])
@@ -194,6 +198,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       openConnect(false)
       return
     }
+    // Last known figures first, so the overview is never blank while networks answer.
+    void api.portfolio.cached(rangeRef.current).then((p) => p.ok && p.data.holdings.length && setPortfolio((cur) => cur ?? p.data))
     void refreshData().then(() => refreshPortfolio())
   }, [unlocked, refreshData, refreshPortfolio])
 

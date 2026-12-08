@@ -1022,3 +1022,9 @@ footer a {
     transition: none;
   }
 }
+
+.price .price-to {
+  font-size: 0.55em;
+  opacity: 0.7;
+  font-weight: 500;
+}
