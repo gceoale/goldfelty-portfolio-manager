@@ -44,9 +44,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS: Apple silicon and Intel. macos-14 runners are arm64, so the
+          # macOS: Apple silicon and Intel. macos-15 runners are arm64, so the
           # x64 slice is cross-compiled from the same host.
-          - os: macos-14
+          - os: macos-15
             label: macOS (arm64 + x64)
             command: npm run dist:mac
           # Windows: x64 and ARM64 (Windows on ARM).
