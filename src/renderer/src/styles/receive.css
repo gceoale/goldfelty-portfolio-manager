@@ -1,0 +1,147 @@
+/* ---- receive page ------------------------------------------------------------------------ */
+
+.recv-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-height: 30px;
+}
+
+.recv-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.recv-card {
+  gap: 14px;
+}
+
+.recv-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.recv-chain-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: 0 0 0 0.5px var(--line-strong);
+}
+
+.recv-warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.recv-warning svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.recv-qr {
+  align-self: center;
+}
+
+.recv-qr img {
+  width: 200px;
+  height: 200px;
+  user-select: none;
+}
+
+.recv-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.recv-qr-empty {
+  width: 216px;
+  height: 216px;
+  border-radius: var(--radius);
+  border: 1px dashed var(--line-strong);
+  background: var(--bg-subtle);
+}
+
+.recv-address {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  word-spacing: 0.25em;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  cursor: text;
+}
+
+.recv-address .recv-edge {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.recv-copy {
+  height: 34px;
+  gap: 6px;
+}
+
+.recv-card > .recv-hint {
+  margin: -6px 0 0;
+  min-height: 1.4em;
+}
+
+.recv-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.recv-details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--line);
+  font-size: 12.5px;
+}
+
+.recv-details dt {
+  color: var(--text-2);
+}
+
+.recv-details dd {
+  margin: 0;
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.recv-notes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.recv-notes li + li {
+  margin-top: 6px;
+}
+
+.recv-card > p {
+  margin: 0;
+}
