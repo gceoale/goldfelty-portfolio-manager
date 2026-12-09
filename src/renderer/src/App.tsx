@@ -2,6 +2,7 @@ import { useEffect, type JSX } from 'react'
 import { useApp } from './state/app.tsx'
 import { Sidebar, NAV_PAGES } from './components/Sidebar.tsx'
 import { ConnectSheet, TrezorPin } from './components/ConnectSheet.tsx'
+import { CommandPalette } from './components/CommandPalette.tsx'
 import { Toasts } from './components/ui.tsx'
 import { Overview } from './views/Overview.tsx'
 import { Activity } from './views/Activity.tsx'
@@ -27,7 +28,8 @@ export function App(): JSX.Element {
     else document.documentElement.dataset.theme = theme
   }, [theme])
 
-  // Cmd/Ctrl+1..4 for the main pages, Cmd/Ctrl+, for Settings.
+  // Cmd/Ctrl+1..4 for the main pages, Cmd/Ctrl+, for Settings. Cmd/Ctrl+K
+  // (the command palette) and Cmd/Ctrl+L (Lock, a menu item) live elsewhere.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.metaKey || e.ctrlKey) || !status || status.locked || !status.onboarded) return
@@ -62,6 +64,7 @@ export function App(): JSX.Element {
           {page.name === 'settings' ? <Settings /> : null}
         </main>
         {connectOpen ? <ConnectSheet /> : null}
+        <CommandPalette />
         <TrezorPin />
       </div>
     )
