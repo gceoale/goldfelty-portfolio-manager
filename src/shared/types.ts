@@ -236,7 +236,10 @@ export interface Account {
 
 export interface Settings {
   theme: 'dark' | 'light' | 'system'
-  currency: 'USD' | 'EUR' | 'GBP' | 'JPY' | 'AUD' | 'CAD'
+  /** Display currency. src/shared/currencies.ts describes each one. */
+  currency:
+    | 'USD' | 'EUR' | 'GBP' | 'JPY' | 'AUD' | 'BRL' | 'CAD' | 'CHF' | 'CNY' | 'CZK' | 'DKK'
+    | 'HKD' | 'INR' | 'KRW' | 'MXN' | 'NOK' | 'NZD' | 'PLN' | 'SEK' | 'SGD' | 'TRY' | 'ZAR'
   autoLockMinutes: number
   hideBalances: boolean
   /** Leave holdings worth under 1 of the display currency out of the overview. */

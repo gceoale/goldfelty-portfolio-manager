@@ -47,7 +47,10 @@ export function currentSection<T extends string>(tops: ReadonlyArray<{ id: T; to
  * one, add its code here (and to `Settings['currency']` and the main process’s
  * list, which decide what is accepted). Labels come from the runtime.
  */
-export const CURRENCY_CODES: ReadonlyArray<Settings['currency']> = ['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD']
+export const CURRENCY_CODES: ReadonlyArray<Settings['currency']> = [
+  'USD', 'EUR', 'GBP', 'JPY',
+  'AUD', 'BRL', 'CAD', 'CHF', 'CNY', 'CZK', 'DKK', 'HKD', 'INR', 'KRW', 'MXN', 'NOK', 'NZD', 'PLN', 'SEK', 'SGD', 'TRY', 'ZAR'
+]
 
 /** "USD · US Dollar". Falls back to the bare code where the runtime has no name for it. */
 export function currencyOptionLabel(code: string): string {
