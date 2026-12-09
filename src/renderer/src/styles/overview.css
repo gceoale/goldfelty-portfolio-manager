@@ -1,0 +1,257 @@
+/* ---- Overview: the holdings table, the 24-hour read and stale figures ---------------- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* What changed today: one quiet line under the total. */
+.today {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: -2px 0 16px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.today-label {
+  color: var(--text-3);
+}
+
+.today-total {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.today-total.up,
+.today-movers b.up {
+  color: var(--up);
+}
+
+.today-total.down,
+.today-movers b.down {
+  color: var(--down);
+}
+
+.today-pct {
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+.today-movers {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.today-mover i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 2px;
+  vertical-align: 0;
+}
+
+.today-movers b {
+  font-weight: 500;
+  margin-left: 2px;
+}
+
+/* The table narrows with the window: the share column goes first. */
+.holdings-wrap {
+  container-type: inline-size;
+}
+
+@container (max-width: 720px) {
+  .holdings .alloc-col {
+    display: none;
+  }
+}
+
+.holdings .sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.holdings .sort-btn:hover,
+.holdings .sort-btn.active {
+  color: var(--text);
+}
+
+.holdings .sort-arrow {
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.holdings .sort-btn:hover .sort-arrow {
+  opacity: 0.35;
+}
+
+.holdings .sort-arrow.desc,
+.holdings .sort-arrow.asc {
+  opacity: 0.8;
+}
+
+.holdings .sort-arrow.asc {
+  transform: rotate(180deg);
+}
+
+.holdings th.num .sort-btn {
+  flex-direction: row-reverse;
+}
+
+.holding-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.holding-toggle .muted {
+  margin-left: 2px;
+}
+
+.holding-row.expanded td {
+  border-bottom-color: transparent;
+}
+
+/* 24h: the move in money, and its percentage beside it. */
+.holdings .change-cell .change-value {
+  font-weight: 500;
+}
+
+.holdings .change-cell .change-pct {
+  margin-left: 6px;
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+
+.holdings .change-cell .change-pct:only-child {
+  margin-left: 0;
+  font-size: inherit;
+  opacity: 1;
+}
+
+/* A figure that came from cache. */
+.stale-mark {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent-edge);
+  vertical-align: 1px;
+  cursor: help;
+}
+
+.source-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 0.5px solid var(--line-strong);
+  font-size: 10.5px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+
+.source-tag.stale {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  color: var(--text-2);
+}
+
+/* Quick actions: quiet until the row is pointed at or reached by keyboard. */
+.holdings .actions-col {
+  width: 1%;
+  padding-right: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.row-actions {
+  display: inline-flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.holdings tr:hover .row-actions,
+.holdings tr:focus-within .row-actions,
+.holdings tr.expanded .row-actions,
+.holdings tr.subrow .row-actions {
+  opacity: 1;
+}
+
+.row-action {
+  height: 22px;
+  padding: 0 9px;
+  border: 0.5px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.row-action:hover {
+  border-color: var(--accent-edge);
+  background: var(--accent-soft);
+}
+
+.holdings tr.subrow .row-action {
+  height: 20px;
+  font-size: 11px;
+}
+
+.holdings-empty {
+  padding: 22px 0 6px;
+  border-top: 0.5px solid var(--line-strong);
+}
+
+.holdings-empty p {
+  margin-bottom: 6px;
+}
+
+.holdings-skeleton {
+  padding-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row-actions,
+  .holdings .sort-arrow {
+    transition: none;
+  }
+}
