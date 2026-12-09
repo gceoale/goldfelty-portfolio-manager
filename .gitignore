@@ -10,3 +10,5 @@ release/
 *.tsbuildinfo
 api/node_modules/
 api/data/
+# Temporary working copies made by Claude Code agents.
+.claude/worktrees/
