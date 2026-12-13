@@ -769,7 +769,7 @@ function HardwareSheet({
   onDone: (wallets: Wallet[], name: string) => void
 }): JSX.Element {
   const name = device === 'ledger' ? 'Ledger' : 'Trezor'
-  const [accounts, setAccounts] = useState<Array<{ address: string; path: string }>>([])
+  const [accounts, setAccounts] = useState<Array<{ address: string; path: string; label?: string }>>([])
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState<'find' | 'more' | 'add' | null>(null)
   const [error, setError] = useState<{ message: string; code?: string } | null>(null)
@@ -865,7 +865,7 @@ function HardwareSheet({
                     }
                   />
                   <span className="pick-text">
-                    <span>Account {i + 1}</span>
+                    <span>{a.label ?? `Account ${i + 1}`}</span>
                     <span className="muted small mono">{a.address}</span>
                   </span>
                 </label>

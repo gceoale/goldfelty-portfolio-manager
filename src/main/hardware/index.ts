@@ -109,7 +109,13 @@ export function isHardwarePath(path: string): boolean {
 }
 
 /** A short name for an account path, e.g. “Ledger Live account 2” or “Legacy account 1 (MEW, MyCrypto)”. */
-export function describePath(path: string): string {
+export function describePath(path: string, device: HardwareDevice = 'ledger'): string {
+  // Trezor uses the BIP-44 standard throughout; its first account shares
+  // Ledger Live's first path, so it must not be called a Ledger Live account.
+  if (device === 'trezor') {
+    const standard = /^44'\/60'\/0'\/0\/(\d+)$/.exec(path)
+    return standard ? `Account ${Number(standard[1]) + 1}` : path
+  }
   const legacy = /^44'\/60'\/0'\/(\d+)$/.exec(path)
   if (legacy) return `Legacy account ${Number(legacy[1]) + 1} (MEW, MyCrypto)`
   const live = /^44'\/60'\/(\d+)'\/0\/0$/.exec(path)

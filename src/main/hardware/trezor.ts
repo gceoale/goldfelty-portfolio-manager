@@ -158,7 +158,7 @@ export function createTrezor(deps: TrezorDeps = realDeps): HardwareSigner {
       const paths = listingPaths('trezor', start, count)
       const payload = await call({ kind: 'address' }, (T) => T.ethereumGetAddress({ bundle: paths.map((p) => ({ path: `m/${p.path}`, showOnTrezor: false })) }))
       if (!Array.isArray(payload) || payload.length !== paths.length) throw new HardwareError('Your Trezor gave an unexpected answer. Try again.')
-      return payload.map((a, i): HardwareAccount => ({ address: a.address, path: paths[i].path, label: describePath(paths[i].path) }))
+      return payload.map((a, i): HardwareAccount => ({ address: a.address, path: paths[i].path, label: describePath(paths[i].path, 'trezor') }))
     },
 
     async signTransaction(path: string, tx: Transaction): Promise<RawSignature> {

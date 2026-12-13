@@ -54,6 +54,9 @@ test('paths have plain names', () => {
   assert.equal(describePath("44'/60'/4'/0/0"), 'Ledger Live account 5')
   assert.equal(describePath("44'/60'/0'/2"), 'Legacy account 3 (MEW, MyCrypto)')
   assert.equal(describePath("44'/60'/0'/0/7"), 'Account 8')
+  // A Trezor's first account shares Ledger Live's first path, but is a plain account there.
+  assert.equal(describePath("44'/60'/0'/0/0", 'trezor'), 'Account 1')
+  assert.equal(describePath("44'/60'/0'/0/3", 'trezor'), 'Account 4')
 })
 
 // ---- Ledger errors ------------------------------------------------------------
