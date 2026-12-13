@@ -1,7 +1,8 @@
 import type { Store } from './store.ts'
-import { rpcBatch } from './rpc.ts'
+import { rpcReads } from './multicall.ts'
+import { tokensOnChain } from './portfolio.ts'
 import { erc20Interface } from './erc20.ts'
-import { CHAINS, TOKENS } from '../shared/chains.ts'
+import { CHAINS } from '../shared/chains.ts'
 import type { Wallet } from '../shared/types.ts'
 
 /**
@@ -43,7 +44,9 @@ function used(raw: string | null | undefined): boolean {
 }
 
 async function scanChain(chainId: number, wallets: Wallet[], store: Store): Promise<string[] | null> {
-  const tokens = TOKENS.filter((t) => t.chainId === chainId && t.address)
+  const tokens = tokensOnChain(chainId).filter((t) => t.address)
+  // Balances fold into Multicall3 where the network has it; the transaction
+  // counts ride along in the same batch.
   const calls = wallets.flatMap((w) => [
     { method: 'eth_getBalance', params: [w.address, 'latest'] },
     { method: 'eth_getTransactionCount', params: [w.address, 'latest'] },
@@ -54,7 +57,7 @@ async function scanChain(chainId: number, wallets: Wallet[], store: Store): Prom
   ])
   let results: Array<string | null>
   try {
-    results = await rpcBatch(chainId, calls, store.settings)
+    results = await rpcReads(chainId, calls, store.settings)
   } catch {
     return null
   }

@@ -1,4 +1,5 @@
 import { CHAIN_BY_ID, DEFAULT_CHAIN_IDS } from '../shared/chains.ts'
+import { isCurrencyCode } from '../shared/currencies.ts'
 import type { Settings } from '../shared/types.ts'
 
 /**
@@ -25,7 +26,6 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 const THEMES = new Set<Settings['theme']>(['dark', 'light', 'system'])
-const CURRENCIES = new Set<Settings['currency']>(['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD'])
 
 export const AUTO_LOCK_LIMITS = { min: 1, max: 120 } as const
 export const REFRESH_LIMITS = { min: 15, max: 3600 } as const
@@ -69,7 +69,7 @@ export function applySettingsPatch(current: Settings, patch: unknown): Settings 
   const next: Settings = { ...current, customRpc: { ...current.customRpc }, enabledChains: [...current.enabledChains] }
 
   if ('theme' in p && THEMES.has(p.theme as Settings['theme'])) next.theme = p.theme as Settings['theme']
-  if ('currency' in p && CURRENCIES.has(p.currency as Settings['currency'])) next.currency = p.currency as Settings['currency']
+  if ('currency' in p && isCurrencyCode(p.currency)) next.currency = p.currency
   if ('autoLockMinutes' in p) next.autoLockMinutes = clampInt(p.autoLockMinutes, AUTO_LOCK_LIMITS.min, AUTO_LOCK_LIMITS.max, current.autoLockMinutes)
   if ('hideBalances' in p && typeof p.hideBalances === 'boolean') next.hideBalances = p.hideBalances
   if ('hideSmallBalances' in p && typeof p.hideSmallBalances === 'boolean') next.hideSmallBalances = p.hideSmallBalances
