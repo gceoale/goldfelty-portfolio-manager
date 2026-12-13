@@ -269,6 +269,7 @@ export class FrameConnector {
 
   private async subscribe(): Promise<void> {
     for (const type of ['accountsChanged', 'chainChanged'] as const) {
+      if (!this.active) return // closed meanwhile; never reopen from here
       try {
         const id = await this.request('eth_subscribe', [type])
         if (typeof id === 'string') this.subscriptions.set(id, type)
@@ -280,11 +281,13 @@ export class FrameConnector {
 
   /** Read the network and accounts again, so a change made while the socket was down is noticed. */
   private async refresh(): Promise<void> {
+    if (!this.active) return
     try {
       this.setChain(await this.request('eth_chainId'))
     } catch {
       // not answered; the next event or request will tell
     }
+    if (!this.active) return
     try {
       // eth_accounts never prompts; before Goldfelty is approved it is empty, which says nothing.
       const accounts = await this.request('eth_accounts')
