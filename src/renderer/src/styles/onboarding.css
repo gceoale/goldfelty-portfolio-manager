@@ -1,0 +1,242 @@
+/* First-run setup. Builds on the .setup* rules in app.css. */
+
+/* ---- step list -------------------------------------------------------------------- */
+
+.ob-steps {
+  display: flex;
+  flex-direction: column;
+}
+
+.ob-step-note {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.ob-keys {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: auto 0 0;
+  padding-top: 20px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+.ob-keys svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-edge);
+}
+
+/* ---- panels ----------------------------------------------------------------------- */
+
+.ob-panel {
+  animation: gf-enter 260ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-panel {
+    animation: none;
+  }
+}
+
+.ob-subhead {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.ob-optional {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-selected);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-2);
+  vertical-align: 1px;
+}
+
+.ob-good {
+  color: var(--up);
+}
+
+.ob-weak {
+  color: var(--down);
+}
+
+/* ---- welcome ---------------------------------------------------------------------- */
+
+.ob-points,
+.ob-summary {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+
+.ob-points li,
+.ob-summary li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.ob-points li > span:last-child {
+  color: var(--text-2);
+}
+
+.ob-points strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ob-point-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-edge);
+}
+
+.ob-agree {
+  padding: 10px 12px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+/* ---- password --------------------------------------------------------------------- */
+
+.ob-reveal {
+  position: relative;
+}
+
+.ob-reveal .input {
+  padding-right: 52px;
+}
+
+.ob-reveal-btn {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  bottom: 3px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.ob-reveal-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.ob-reveal-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+
+.ob-caps {
+  display: inline-block;
+  margin: -6px 0 12px;
+  padding: 2px 8px;
+  border: 0.5px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+}
+
+/* ---- wallets ---------------------------------------------------------------------- */
+
+.ob-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ob-ways li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  line-height: 1.45;
+}
+
+.ob-ways strong {
+  font-weight: 600;
+}
+
+.ob-wallets {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.ob-wallet-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.ob-wallet-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-wallets li > svg {
+  flex: none;
+  color: var(--up);
+}
+
+/* ---- you're set ------------------------------------------------------------------- */
+
+.ob-done .brand-mark {
+  margin-bottom: 14px;
+}
+
+.ob-summary {
+  margin-bottom: 14px;
+  padding: 12px 14px 2px;
+  border: 0.5px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.ob-summary li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ob-summary li:not(.ok) .ob-point-mark {
+  background: transparent;
+  border: 1px solid var(--line-strong);
+}
+
+@media (max-width: 640px) {
+  .ob-ways {
+    grid-template-columns: 1fr;
+  }
+}
