@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { Interface, getAddress, hexlify } from 'ethers'
 import { CHAINS, TOKEN_BY_KEY, getChain, tokenKey } from '../src/shared/chains.ts'
 import { chunksOf, rpcBatch, useOnlyCustomEndpointsForTests } from '../src/main/rpc.ts'
-import { MULTICALL3, forgetMulticallState, multicallUsable, rpcReads } from '../src/main/multicall.ts'
+import { MULTICALL3, READS_PER_AGGREGATE, forgetMulticallState, multicallUsable, rpcReads } from '../src/main/multicall.ts'
 import { mapLimit } from '../src/main/limit.ts'
 import { loadPortfolio, tokensOnChain } from '../src/main/portfolio.ts'
 import { Store } from '../src/main/store.ts'
@@ -310,7 +310,11 @@ test('refreshes asked for while one is running share it', async (t) => {
   const node = await evmNode(t)
   forgetMulticallState()
   const store = openStore(t)
-  const chainIds = networksWithTokens(1).slice(0, 3).map((c) => c.id)
+  // Networks whose reads for four wallets fit in one Multicall3 aggregate.
+  const chainIds = networksWithTokens(1)
+    .filter((c) => 4 * tokensOnChain(c.id).length <= READS_PER_AGGREGATE)
+    .slice(0, 3)
+    .map((c) => c.id)
   walletsOn(store, node, 4, chainIds)
   node.reset()
   const [a, b] = await Promise.all([loadPortfolio(store, '24h'), loadPortfolio(store, '7d')])

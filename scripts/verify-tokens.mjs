@@ -43,6 +43,7 @@ export const ONCHAIN_SYMBOLS = {
   '999:0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb': 'USD₮0',
   '9745:0xb8ce59fc3717ada4c02eadf9682a9e934f625ebb': 'USDT0',
   '57073:0x0200c29006150606b650577bbe7b6248f58470c1': 'USD₮0',
+  '137:0xc2132d05d31c914a87c6611c10748aeb04b58e8f': 'USDT0',
   // Bridged USDC that the app shows as USDC, named "USD Coin (bridged)".
   '100:0x2a22f9c3b484c3629090feed35f17ff8f88f76f0': 'USDC.e',
   '80094:0x549943e04f40284185054145c6e4e9568c1d3241': 'USDC.e',
@@ -63,6 +64,8 @@ const CHUNK = 50
 
 // ---------------------------------------------------------------------------
 // Small helpers
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function fetchJson(url, init = {}, tries = 3) {
   let last
@@ -356,6 +359,9 @@ async function tronCall(rpcUrls, address, selector) {
       return '0x' + hex
     } catch (err) {
       errors.push(`${new URL(url).host}: ${err.message}`)
+      // TronGrid without an API key allows 300 credits a second and then
+      // suspends the caller for 5 s; a contract call can cost 100 or more.
+      if (/^429/.test(err.message)) await sleep(6_000)
     }
   }
   throw new Error(errors.join('; '))
@@ -366,7 +372,9 @@ async function verifyTronChain(chain, tokens) {
   for (const t of tokens) {
     try {
       const symbol = decodeAbiString(await tronCall(chain.rpcUrls, t.address, 'symbol()'))
+      await sleep(1_200)
       const decimals = decodeUint(await tronCall(chain.rpcUrls, t.address, 'decimals()'))
+      await sleep(1_200)
       out.push({ symbol, decimals, rpcErrors: [] })
     } catch (err) {
       out.push({ symbol: null, decimals: null, rpcErrors: [err.message] })
