@@ -65,7 +65,7 @@ const EVM_SEEDS: EvmSeed[] = [
     nativeSymbol: 'POL',
     nativeName: 'Polygon Ecosystem Token',
     decimals: 18,
-    rpcUrls: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon-rpc.com'],
+    rpcUrls: ['https://polygon-bor-rpc.publicnode.com', 'https://1rpc.io/matic'],
     explorer: 'https://polygonscan.com',
     color: '#8247e5',
     testnet: false

@@ -451,11 +451,19 @@ export async function verifyTokens(tokens, chains, coingecko, { log = () => {} }
   for (const t of tokens) {
     if (t.address) continue
     if (!t.priceId) continue
+    if (RETIRED_NATIVE_PRICE_IDS.has(t.priceId)) {
+      console.log(`  note  ${t.symbol}: CoinGecko no longer lists "${t.priceId}", so it shows without a price.`)
+      continue
+    }
     const ok = coingecko.ids.has(t.priceId)
     results.push({ token: t, ok, problems: ok ? [] : [`price id "${t.priceId}" not in CoinGecko`], native: true })
   }
   return results
 }
+
+// Native coins CoinGecko has dropped. They stay in the list (balances still
+// show) and simply go unpriced, which also means no fee is ever charged on them.
+const RETIRED_NATIVE_PRICE_IDS = new Set(['wrapped-shiden-network'])
 
 function judge(t, chain, read, coingecko) {
   const problems = []
