@@ -1,0 +1,107 @@
+/* ---- send: form ------------------------------------------------------------------------- */
+
+.send-route-figures {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.3;
+}
+
+.send-route-note {
+  margin: 6px 0 0;
+}
+
+.send-actions {
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---- send: review ----------------------------------------------------------------------- */
+
+.send-review .review-list dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Grouped in fours so it can be compared a chunk at a time with the wallet's screen. */
+.send-address {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 0.45em;
+  user-select: all;
+}
+
+.send-fee-note {
+  max-width: 220px;
+  margin-top: 2px;
+  text-align: right;
+}
+
+.review-list .send-total {
+  padding-top: 8px;
+  border-top: 0.5px solid var(--line);
+}
+
+dt.send-total {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.send-ack {
+  margin: 4px 0 14px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 0.5px solid var(--bad-line);
+  background: var(--bad-bg);
+  font-size: 12.5px;
+}
+
+.send-checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.send-notice-title {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.send-notice-actions {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+/* ---- send: waiting and sent ------------------------------------------------------------- */
+
+.send-waiting p {
+  margin: 0 0 8px;
+}
+
+.send-steps {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  color: var(--text-2);
+}
+
+.send-steps li + li {
+  margin-top: 2px;
+}
+
+.send-slow {
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  border: 0.5px solid var(--warn-line);
+  background: var(--warn-bg);
+}
+
+.send-done-list {
+  margin-top: 4px;
+}
+
+.send-hash {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}

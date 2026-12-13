@@ -1,0 +1,33 @@
+/* Shared UI primitives (components/ui.tsx). Loaded before app.css, so rules
+   here only add what app.css doesn't already say. */
+
+/* Text for screen readers only. */
+.ui-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A busy button stays focusable (aria-disabled) but looks and acts disabled. */
+.btn[aria-busy='true'] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.toggle:disabled {
+  opacity: 0.45;
+}
+
+/* A glyph whose colour is missing still gets a disc. */
+.glyph-mono,
+.glyph-asset {
+  background-color: var(--text-3);
+  overflow: hidden;
+  user-select: none;
+}
