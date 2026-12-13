@@ -1,16 +1,19 @@
 import { createHash } from 'node:crypto'
 import { spawn, execFile, execFileSync } from 'node:child_process'
-import { accessSync, constants, createWriteStream, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, chmodSync, copyFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync, chmodSync, copyFileSync } from 'node:fs'
+import { dirname, join, basename } from 'node:path'
 import type { InstallKind, UpdateStatus } from '../shared/types.ts'
 
 /**
  * Updates, from this repository's GitHub releases.
  *
- * Three kinds of install update themselves: the Mac app replaces its .app,
- * the Windows installer runs the new installer silently, and an AppImage
- * replaces its file. The others (the portable .exe, .deb, .rpm and the
- * tar.gz folder) are told which file to download and given the release page.
+ * Each copy of the app updates the way it was installed: the Mac app
+ * replaces itself, the Windows installer runs the new installer silently,
+ * the portable .exe swaps in the new one, an AppImage replaces its file,
+ * .deb and .rpm installs go through the system's package tools, and a
+ * tar.gz folder is swapped for the new one. Where none of that is possible
+ * (the app is running from a disk image, say), it says so and links the
+ * release instead.
  *
  * Order matters. SHA256SUMS.txt is fetched first, and a file it doesn’t
  * list is never downloaded. The file goes to a .part name, is hashed as it
@@ -31,6 +34,8 @@ const API = `https://api.github.com/repos/${REPO}`
 /** Hosts a release download may come from or redirect through. */
 const HOSTS = new Set(['api.github.com', 'github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'github-releases.githubusercontent.com'])
 const SUMS_NAME = 'SHA256SUMS.txt'
+/** A tar.gz update is unpacked beside the install, in a folder named this plus the version. */
+const UNPACK_PREFIX = '.goldfelty-update-'
 const MAX_ASSET_BYTES = 600 * 1024 * 1024
 const MAX_SUMS_BYTES = 1024 * 1024
 const MAX_API_BYTES = 8 * 1024 * 1024
@@ -42,9 +47,6 @@ const NOT_READY_RETRY_MS = 15 * 60_000
 const FAILED_CHECK_RETRY_MS = 15 * 60_000
 /** GitHub’s rate-limit window is an hour; a reset further out than that is not believed. */
 const MAX_RATE_LIMIT_WAIT_MS = 3_600_000
-
-/** Installs that can replace themselves. The rest get a link to the release. */
-export const SELF_UPDATING: ReadonlySet<InstallKind> = new Set<InstallKind>(['mac', 'nsis', 'appimage'])
 
 /* ---- Versions ------------------------------------------------------------------------ */
 
@@ -137,12 +139,6 @@ export function assetNameFor(kind: InstallKind, arch: 'x64' | 'arm64', version: 
   }
 }
 
-/** The file to point a person at when they update by hand: the .dmg on a Mac, otherwise the same file. */
-export function manualAssetNameFor(kind: InstallKind, arch: 'x64' | 'arm64', version: string): string | null {
-  if (kind === 'mac') return `Goldfelty.Portfolio.Manager-${version}-${arch}.dmg`
-  return assetNameFor(kind, arch, version)
-}
-
 /** SHA256SUMS.txt lines: "<hex>  <name>". */
 export function parseSums(text: string): Map<string, string> {
   const out = new Map<string, string>()
@@ -157,7 +153,7 @@ export function parseSums(text: string): Map<string, string> {
 
 export interface InstallInfo {
   kind: InstallKind
-  /** What gets replaced: the .app or the AppImage (and, for reference, the portable .exe or tar.gz folder). */
+  /** What gets replaced: the .app, the portable .exe, the AppImage, or the tar.gz folder. */
   target: string | null
   /** Why this install can't update itself, if it can't. */
   blocked: string | null
@@ -187,7 +183,11 @@ export function detectInstall(e: InstallEnv): InstallInfo {
   }
   if (e.platform === 'win32') {
     const portable = e.env.PORTABLE_EXECUTABLE_FILE
-    if (portable) return { kind: 'portable', target: portable, blocked: null }
+    if (portable) {
+      return e.writable(dirname(portable))
+        ? { kind: 'portable', target: portable, blocked: null }
+        : { kind: 'portable', target: portable, blocked: 'The folder holding Goldfelty isn’t writable, so it can’t update itself.' }
+    }
     return { kind: 'nsis', target: null, blocked: null }
   }
   if (e.platform === 'linux') {
@@ -199,7 +199,11 @@ export function detectInstall(e: InstallEnv): InstallInfo {
     }
     const owner = e.owner(e.execPath)
     if (owner) return { kind: owner, target: null, blocked: null }
-    return { kind: 'targz', target: dirname(e.execPath), blocked: null }
+    const folder = dirname(e.execPath)
+    if (!e.writable(folder) || !e.writable(dirname(folder))) {
+      return { kind: 'targz', target: folder, blocked: 'Goldfelty’s folder isn’t writable, so it can’t update itself.' }
+    }
+    return { kind: 'targz', target: folder, blocked: null }
   }
   return { kind: 'dev', target: null, blocked: 'Updates aren’t available on this system.' }
 }
@@ -534,14 +538,16 @@ export interface UpdaterDeps {
   apiBase?: string
   /** For tests: pauses, clock and retry counts. */
   net?: Partial<Net>
-  /** Unused since .deb and .rpm installs update by hand; kept so callers needn’t change. */
+  /** Opens a file with the system's default handler (the software installer, for .deb and .rpm). */
   openPath?: (path: string) => Promise<string>
+  /** Runs a package install with admin rights; pkexec by default, which shows the system's own password prompt. For tests. */
+  runPrivileged?: (args: string[]) => Promise<void>
 }
 
 interface Ready {
   version: string
   file: string
-  /** The unpacked .app, on a Mac. */
+  /** The unpacked .app or tar.gz folder, where that applies. */
   unpacked: string | null
 }
 
@@ -597,13 +603,34 @@ export class Updater {
     this.timer.unref?.()
   }
 
-  /** Clear out partial downloads first, then leftovers from an update that already installed. */
+  /**
+   * Clear out partial downloads first, then leftovers from an update that
+   * already installed, and any tar.gz folder unpacked but never swapped in.
+   */
   cleanUp(): void {
     removeStalePartials(this.dir)
     try {
       rmSync(this.dir, { recursive: true, force: true })
     } catch {
       // An installer still finishing up; next launch, then.
+    }
+    const { kind, target } = this.d.install
+    if (kind === 'targz' && target) {
+      const parent = dirname(target)
+      let names: string[] = []
+      try {
+        names = readdirSync(parent)
+      } catch {
+        return
+      }
+      for (const name of names) {
+        if (!name.startsWith(UNPACK_PREFIX)) continue
+        try {
+          rmSync(join(parent, name), { recursive: true, force: true })
+        } catch {
+          // Next launch, then.
+        }
+      }
     }
   }
 
@@ -683,10 +710,6 @@ export class Updater {
       const expected = sums.get(name)
       if (!expected) throw new Error(`SHA256SUMS.txt doesn’t list ${name}, so it wasn’t downloaded.`)
 
-      if (!SELF_UPDATING.has(kind)) {
-        const file = manualAssetNameFor(kind, this.d.arch, release.version)
-        return this.set({ state: 'manual', message: `Version ${release.version} is out. Download ${file} from the release page and install it the way you installed this copy.` })
-      }
       if (this.d.install.blocked) return this.set({ state: 'manual', message: this.d.install.blocked })
       // Automatic updates off: say it's there, and wait to be asked.
       if (automatic && !this.d.autoUpdate()) return this.set({ state: 'available', message: null })
@@ -759,7 +782,23 @@ export class Updater {
       if (id !== 'com.goldfelty.portfolio' || v !== version) throw new Error('The download isn’t the expected Goldfelty version.')
       return join(out, app)
     }
-    if (kind === 'appimage') chmodSync(file, 0o755)
+    if (kind === 'targz') {
+      // Unpack beside the install so the final swap is a rename on one disk.
+      const parent = dirname(this.d.install.target!)
+      const out = join(parent, `${UNPACK_PREFIX}${version}`)
+      rmSync(out, { recursive: true, force: true })
+      mkdirSync(out, { mode: 0o755 })
+      try {
+        await run('tar', ['-xzf', file, '-C', out])
+        const top = readdirSync(out).find((n) => existsSync(join(out, n, basename(process.execPath))))
+        if (!top) throw new Error('The download isn’t laid out as expected.')
+        return join(out, top)
+      } catch (error) {
+        rmSync(out, { recursive: true, force: true })
+        throw error
+      }
+    }
+    if (kind === 'appimage' || kind === 'portable') chmodSync(file, 0o755)
     return null
   }
 
@@ -788,6 +827,11 @@ export class Updater {
           // electron-builder's installer: /S is silent, --updated keeps settings, --force-run reopens the app.
           detach(ready.file, ['--updated', '/S', ...(relaunch ? ['--force-run'] : [])])
           break
+        case 'portable': {
+          const script = this.script('swap-portable.cmd', portableSwap(pid, ready.file, target!, relaunch))
+          detach('cmd.exe', ['/d', '/c', script], { windowsHide: true })
+          break
+        }
         case 'appimage': {
           // Replacing the file of a running AppImage is safe on Linux.
           const next = `${target}.update`
@@ -795,6 +839,25 @@ export class Updater {
           chmodSync(next, 0o755)
           renameSync(next, target!)
           if (relaunch) detach('/bin/sh', [this.script('relaunch.sh', RELAUNCH), pid, target!])
+          break
+        }
+        case 'deb':
+        case 'rpm': {
+          const args = kind === 'deb' ? ['dpkg', '-i', ready.file] : ['rpm', '-U', '--oldpackage', ready.file]
+          try {
+            await (this.d.runPrivileged ?? ((a: string[]) => run('pkexec', a).then(() => undefined)))(args)
+          } catch {
+            // No pkexec, or the prompt was cancelled: hand the package to the system's installer.
+            await this.d.openPath?.(ready.file)
+            this.set({ state: 'ready', message: 'Finish installing in the window that opened, then restart Goldfelty.' })
+            return this.snapshot
+          }
+          if (relaunch) detach('/bin/sh', [this.script('relaunch.sh', RELAUNCH), pid, process.execPath])
+          break
+        }
+        case 'targz': {
+          const script = this.script('swap-folder.sh', FOLDER_SWAP)
+          detach('/bin/sh', [script, pid, ready.unpacked!, target!, basename(process.execPath), relaunch ? '1' : '0'])
           break
         }
         default:
@@ -812,6 +875,8 @@ export class Updater {
   /** Called as the app quits: a downloaded update goes in without reopening the app. */
   installOnQuit(): void {
     if (!this.ready || this.status.state !== 'ready') return
+    // Package installs need a password prompt; leave those for the next launch.
+    if (this.d.install.kind === 'deb' || this.d.install.kind === 'rpm') return
     void this.install(false)
   }
 
@@ -844,12 +909,45 @@ xattr -dr com.apple.quarantine "$3" 2>/dev/null
 exit 0
 `
 
+export const FOLDER_SWAP = `#!/bin/sh
+# $1 pid, $2 new folder, $3 installed folder, $4 executable name, $5 relaunch
+while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
+old="$3.previous"
+rm -rf "$old"
+mv "$3" "$old" || exit 1
+if mv "$2" "$3"; then rm -rf "$old"; else mv "$old" "$3"; fi
+rm -rf "$(dirname "$2")"
+[ "$5" = 1 ] && nohup "$3/$4" >/dev/null 2>&1 &
+exit 0
+`
+
 const RELAUNCH = `#!/bin/sh
 # $1 pid, $2 program
 while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
 nohup "$2" >/dev/null 2>&1 &
 exit 0
 `
+
+/** cmd.exe has no argument passing worth trusting, so the paths are quoted in; Windows paths can't contain a double quote. */
+export function portableSwap(pid: string, file: string, target: string, relaunch: boolean): string {
+  for (const p of [file, target]) if (p.includes('"')) throw new Error('Unexpected path.')
+  return [
+    '@echo off',
+    ':wait',
+    `tasklist /FI "PID eq ${pid}" 2>NUL | find "${pid}" >NUL && (timeout /t 1 /nobreak >NUL & goto wait)`,
+    'set tries=0',
+    ':move',
+    `move /Y "${file}" "${target}" >NUL 2>&1 && goto done`,
+    'set /a tries+=1',
+    'if %tries% GEQ 30 exit /b 1',
+    'timeout /t 1 /nobreak >NUL',
+    'goto move',
+    ':done',
+    relaunch ? `start "" "${target}"` : 'rem',
+    'exit /b 0',
+    ''
+  ].join('\r\n')
+}
 
 function detach(command: string, args: string[], options: { windowsHide?: boolean } = {}): void {
   const child = spawn(command, args, { detached: true, stdio: 'ignore', ...options })

@@ -5,13 +5,14 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, basename } from 'node:path'
 import {
   Updater,
   MAC_SWAP,
+  FOLDER_SWAP,
   REPO,
   assetNameFor,
-  manualAssetNameFor,
+  portableSwap,
   backoffDelay,
   compareVersions,
   detectInstall,
@@ -57,8 +58,6 @@ test('each kind of install maps to the file the release actually has', () => {
     'goldfelty-portfolio-manager_1.3.0_arm64.deb',
     'Goldfelty.Portfolio.Manager-1.3.0-arm64-mac.zip',
     'Goldfelty.Portfolio.Manager-1.3.0-x64-mac.zip',
-    'Goldfelty.Portfolio.Manager-1.3.0-arm64.dmg',
-    'Goldfelty.Portfolio.Manager-1.3.0-x64.dmg',
     'Goldfelty.Portfolio.Manager-1.3.0-arm64-portable.exe',
     'Goldfelty.Portfolio.Manager-1.3.0-arm64-setup.exe',
     'Goldfelty.Portfolio.Manager-1.3.0-x64-portable.exe',
@@ -69,14 +68,12 @@ test('each kind of install maps to the file the release actually has', () => {
   const used = new Set()
   for (const kind of ['mac', 'nsis', 'portable', 'appimage', 'deb', 'rpm', 'targz']) {
     for (const arch of ['x64', 'arm64']) {
-      for (const name of [assetNameFor(kind, arch, '1.3.0'), manualAssetNameFor(kind, arch, '1.3.0')]) {
-        assert.ok(released.has(name), `${kind} ${arch}: ${name}`)
-        used.add(name)
-      }
+      const name = assetNameFor(kind, arch, '1.3.0')
+      assert.ok(released.has(name), `${kind} ${arch}: ${name}`)
+      used.add(name)
     }
   }
-  assert.equal(used.size, released.size, 'every released file belongs to some install')
-  assert.equal(manualAssetNameFor('mac', 'arm64', '1.3.0'), 'Goldfelty.Portfolio.Manager-1.3.0-arm64.dmg')
+  assert.equal(used.size, released.size, 'every install has its own file')
   assert.equal(assetNameFor('dev', 'x64', '1.3.0'), null)
 })
 
@@ -106,6 +103,7 @@ test('the install kind follows how the app was launched', () => {
   assert.equal(detectInstall({ ...base, platform: 'win32', execPath: 'C:\\Users\\a\\AppData\\Local\\Programs\\goldfelty\\Goldfelty.exe' }).kind, 'nsis')
   const portable = detectInstall({ ...base, platform: 'win32', execPath: 'C:\\Temp\\x\\Goldfelty.exe', env: { PORTABLE_EXECUTABLE_FILE: 'D:\\Apps\\Goldfelty.exe' } })
   assert.deepEqual(portable, { kind: 'portable', target: 'D:\\Apps\\Goldfelty.exe', blocked: null })
+  assert.match(detectInstall({ ...base, writable: () => false, platform: 'win32', execPath: 'C:\\x.exe', env: { PORTABLE_EXECUTABLE_FILE: 'C:\\ro\\G.exe' } }).blocked, /writable/)
 
   const image = detectInstall({ ...base, platform: 'linux', execPath: '/tmp/.mount_x/goldfelty', env: { APPIMAGE: '/home/a/Apps/Goldfelty.AppImage' } })
   assert.deepEqual(image, { kind: 'appimage', target: '/home/a/Apps/Goldfelty.AppImage', blocked: null })
@@ -114,6 +112,7 @@ test('the install kind follows how the app was launched', () => {
   assert.equal(detectInstall({ ...base, platform: 'linux', execPath: '/opt/Goldfelty Portfolio Manager/goldfelty-portfolio-manager', owner: () => 'rpm' }).kind, 'rpm')
   const folder = detectInstall({ ...base, platform: 'linux', execPath: '/home/a/goldfelty/goldfelty-portfolio-manager' })
   assert.deepEqual(folder, { kind: 'targz', target: '/home/a/goldfelty', blocked: null })
+  assert.match(detectInstall({ ...base, platform: 'linux', execPath: '/home/a/goldfelty/x', writable: () => false }).blocked, /writable/)
   assert.equal(detectInstall({ ...base, isPackaged: false, platform: 'linux', execPath: '/x' }).kind, 'dev')
 })
 
@@ -267,7 +266,7 @@ function serve(...list) {
   faults.clear()
 }
 
-function updater(t, install, { auto = true, current = '1.2.0', arch = 'x64', net = {} } = {}) {
+function updater(t, install, { auto = true, current = '1.2.0', arch = 'x64', net = {}, deps = {} } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'goldfelty-update-'))
   const sleeps = []
   const seen = []
@@ -283,7 +282,8 @@ function updater(t, install, { auto = true, current = '1.2.0', arch = 'x64', net
     quit: () => quit++,
     onChange: (s) => seen.push(s.state),
     apiBase: `${origin}/api`,
-    net: { sleep: async (ms) => void sleeps.push(ms), baseDelayMs: 1, ...net }
+    net: { sleep: async (ms) => void sleeps.push(ms), baseDelayMs: 1, ...net },
+    ...deps
   })
   t.after(() => {
     u.stop()
@@ -488,30 +488,130 @@ test('automatic updates off: it says so, and waits to be asked', async (t) => {
   assert.ok(!hits.some((p) => p.endsWith('.AppImage')))
 })
 
-test('portable, .deb, .rpm and tar.gz installs are pointed at their file on the release page', async (t) => {
+test('portable, .deb and .rpm installs download their own file for their architecture, checksums first', async (t) => {
   const v = '1.3.0'
   const entries = {}
-  for (const kind of ['portable', 'deb', 'rpm', 'targz']) for (const arch of ['x64', 'arm64']) entries[assetNameFor(kind, arch, v)] = Buffer.from(`${kind}-${arch}`)
+  for (const kind of ['portable', 'deb', 'rpm', 'nsis']) for (const arch of ['x64', 'arm64']) entries[assetNameFor(kind, arch, v)] = Buffer.from(`${kind}-${arch}`)
   serve(release(v, entries))
-  for (const kind of ['portable', 'deb', 'rpm', 'targz']) {
+  for (const kind of ['portable', 'deb', 'rpm']) {
     for (const arch of ['x64', 'arm64']) {
       hits = []
-      const { u, updates } = updater(t, { kind, target: '/x', blocked: null }, { arch })
-      await u.check(false)
-      assert.equal(u.snapshot.state, 'manual', `${kind} ${arch}`)
-      assert.ok(u.snapshot.message.includes(assetNameFor(kind, arch, v)), u.snapshot.message)
-      assert.equal(u.snapshot.releaseUrl, `https://github.com/${REPO}/releases/tag/v1.3.0`)
-      assert.deepEqual(downloads(), ['/dl/1.3.0/SHA256SUMS.txt'], 'only the sums, never the package')
-      assert.equal(existsSync(updates), false)
+      const { u, updates } = updater(t, { kind, target: kind === 'portable' ? '/x/G.exe' : null, blocked: null }, { arch })
+      await u.check(true)
+      assert.equal(u.snapshot.state, 'ready', `${kind} ${arch}: ${u.snapshot.message}`)
+      const name = assetNameFor(kind, arch, v)
+      assert.deepEqual(downloads(), ['/dl/1.3.0/SHA256SUMS.txt', `/dl/1.3.0/${name}`])
+      assert.deepEqual(readdirSync(updates), [name], 'renamed from .part')
+      assert.equal(readFileSync(join(updates, name), 'utf8'), `${kind}-${arch}`)
+      if (kind === 'portable') assert.ok(statSync(join(updates, name)).mode & 0o100, 'the new .exe is executable')
     }
   }
 
-  hits = []
   serve(release(v, { [APPIMAGE(v)]: Buffer.from('x') }))
   const none = updater(t, { kind: 'deb', target: null, blocked: null })
   await none.u.check(true)
   assert.equal(none.u.snapshot.state, 'manual', 'no .deb in this release')
   assert.match(none.u.snapshot.message, /no Debian/)
+
+  serve(release(v, entries))
+  const ro = updater(t, { kind: 'portable', target: 'C:\\ro\\G.exe', blocked: 'The folder holding Goldfelty isn’t writable, so it can’t update itself.' })
+  await ro.u.check(true)
+  assert.equal(ro.u.snapshot.state, 'manual')
+  assert.match(ro.u.snapshot.message, /writable/)
+  assert.ok(!hits.some((p) => p.endsWith('.exe')), 'nothing downloaded for a copy that can’t replace itself')
+})
+
+test('.deb and .rpm install with admin rights, or hand the checked package to the system installer', async (t) => {
+  for (const kind of ['deb', 'rpm']) {
+    const name = assetNameFor(kind, 'x64', '1.3.0')
+    serve(release('1.3.0', { [name]: Buffer.from(`${kind} package`) }))
+
+    // pkexec works.
+    const ran = []
+    const ok = updater(t, { kind, target: null, blocked: null }, { deps: { runPrivileged: async (args) => void ran.push(args), openPath: async () => assert.fail('not needed') } })
+    await ok.u.check(true)
+    assert.equal(ok.u.snapshot.state, 'ready')
+    ok.u.installOnQuit()
+    assert.equal(ran.length, 0, 'a password prompt never appears while quitting')
+    await ok.u.install(false)
+    const file = join(ok.updates, name)
+    assert.deepEqual(ran, [kind === 'deb' ? ['dpkg', '-i', file] : ['rpm', '-U', '--oldpackage', file]])
+
+    // pkexec missing or cancelled.
+    const opened = []
+    const fallback = updater(t, { kind, target: null, blocked: null }, {
+      deps: {
+        runPrivileged: async () => {
+          throw new Error('pkexec: not found')
+        },
+        openPath: async (p) => (opened.push(p), '')
+      }
+    })
+    await fallback.u.check(true)
+    await fallback.u.install(false)
+    assert.deepEqual(opened, [join(fallback.updates, name)])
+    assert.equal(readFileSync(opened[0], 'utf8'), `${kind} package`, 'only the checked file is opened')
+    assert.equal(fallback.u.snapshot.state, 'ready')
+    assert.match(fallback.u.snapshot.message, /Finish installing/)
+  }
+})
+
+test('a tar.gz folder gets the new folder unpacked beside it, ready to swap', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'goldfelty-targz-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const installed = join(root, 'goldfelty')
+  mkdirSync(installed)
+  const tarball = (arch, withBinary = true) => {
+    // Laid out like electron-builder's.
+    const stage = mkdtempSync(join(root, 'stage-'))
+    const top = join(stage, `goldfelty-portfolio-manager-1.3.0-${arch}`)
+    mkdirSync(top, { recursive: true })
+    writeFileSync(join(top, withBinary ? basename(process.execPath) : 'other'), `new binary ${arch}`)
+    const out = join(stage, 'release.tar.gz')
+    execFileSync('tar', ['-czf', out, '-C', stage, `goldfelty-portfolio-manager-1.3.0-${arch}`])
+    return readFileSync(out)
+  }
+  const unpackDir = join(root, '.goldfelty-update-1.3.0')
+  for (const arch of ['x64', 'arm64']) {
+    serve(release('1.3.0', { [assetNameFor('targz', 'x64', '1.3.0')]: tarball('x64'), [assetNameFor('targz', 'arm64', '1.3.0')]: tarball('arm64') }))
+    const { u } = updater(t, { kind: 'targz', target: installed, blocked: null }, { arch })
+    await u.check(true)
+    assert.equal(u.snapshot.state, 'ready', u.snapshot.message)
+    assert.deepEqual(downloads(), ['/dl/1.3.0/SHA256SUMS.txt', `/dl/1.3.0/goldfelty-portfolio-manager-1.3.0-${arch}.tar.gz`])
+    const unpacked = join(unpackDir, `goldfelty-portfolio-manager-1.3.0-${arch}`, basename(process.execPath))
+    assert.equal(readFileSync(unpacked, 'utf8'), `new binary ${arch}`)
+
+    // Unpacked but never swapped in: cleared at the next start.
+    u.cleanUp()
+    assert.equal(existsSync(unpackDir), false)
+    assert.ok(existsSync(installed), 'the install itself is untouched')
+  }
+
+  // A checked tarball that isn't laid out right leaves nothing behind.
+  serve(release('1.3.0', { [assetNameFor('targz', 'x64', '1.3.0')]: tarball('x64', false) }))
+  const odd = updater(t, { kind: 'targz', target: installed, blocked: null })
+  await odd.u.check(true)
+  assert.equal(odd.u.snapshot.state, 'error')
+  assert.match(odd.u.snapshot.message, /laid out/)
+  assert.equal(existsSync(unpackDir), false)
+  assert.equal(existsSync(odd.updates), false)
+
+  // A tarball that fails its checksum is never unpacked.
+  serve(release('1.3.0', { [assetNameFor('targz', 'x64', '1.3.0')]: tarball('x64') }, { wrongSum: assetNameFor('targz', 'x64', '1.3.0') }))
+  const bad = updater(t, { kind: 'targz', target: installed, blocked: null })
+  await bad.u.check(true)
+  assert.equal(bad.u.snapshot.state, 'error')
+  assert.match(bad.u.snapshot.message, /SHA256SUMS/)
+  assert.equal(existsSync(unpackDir), false)
+})
+
+test('the portable swap script waits, moves the checked .exe over the old one, and refuses odd paths', () => {
+  const script = portableSwap('4321', 'C:\\Users\\a\\AppData\\updates\\G-portable.exe', 'D:\\Apps\\Goldfelty.exe', true)
+  assert.match(script, /PID eq 4321/)
+  assert.ok(script.includes('move /Y "C:\\Users\\a\\AppData\\updates\\G-portable.exe" "D:\\Apps\\Goldfelty.exe"'))
+  assert.ok(script.includes('start "" "D:\\Apps\\Goldfelty.exe"'))
+  assert.ok(!portableSwap('1', 'a.exe', 'b.exe', false).includes('start '), 'no relaunch when quitting')
+  assert.throws(() => portableSwap('1', 'a".exe', 'b.exe', true), /Unexpected path/)
 })
 
 test('a Mac copy running from the disk image is told to move it', async (t) => {
@@ -581,7 +681,7 @@ test('starting up clears half-finished downloads', (t) => {
   assert.equal(existsSync(join(updates, `${APPIMAGE('1.3.0')}.part`)), false)
 })
 
-test('the Mac swap script replaces the app, and keeps the old one if the move fails', (t) => {
+test('the swap scripts replace the app and the folder, and keep the old one if the move fails', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'goldfelty-swap-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   // A process that has already exited, so the script doesn't wait.
@@ -601,4 +701,18 @@ test('the Mac swap script replaces the app, and keeps the old one if the move fa
   // A failed move puts the old app back.
   execFileSync('sh', [join(root, 'mac.sh'), gone, join(root, 'missing.app'), app, '0'])
   assert.equal(readFileSync(join(app, 'v'), 'utf8'), 'new', 'still there after a failed swap')
+
+  // The tar.gz folder script.
+  const folder = join(root, 'goldfelty')
+  const unpackDir = join(root, '.goldfelty-update-1.3.0')
+  const next = join(unpackDir, 'goldfelty-portfolio-manager-1.3.0-x64')
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'bin'), 'old')
+  mkdirSync(next, { recursive: true })
+  writeFileSync(join(next, 'bin'), 'new')
+  writeFileSync(join(root, 'folder.sh'), FOLDER_SWAP)
+  execFileSync('sh', [join(root, 'folder.sh'), gone, next, folder, 'bin', '0'])
+  assert.equal(readFileSync(join(folder, 'bin'), 'utf8'), 'new')
+  assert.equal(existsSync(unpackDir), false, 'the unpack folder is cleaned up')
+  assert.equal(existsSync(`${folder}.previous`), false)
 })
