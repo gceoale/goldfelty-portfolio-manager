@@ -5,9 +5,10 @@ import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createServer } from 'node:http'
-import { Transaction, Wallet as EthersWallet, verifyMessage } from 'ethers'
+import { HDNodeWallet, Transaction, Wallet as EthersWallet, verifyMessage } from 'ethers'
 import { ConnectionManager } from '../src/main/connections/index.ts'
-import { attachSignature } from '../src/main/hardware/index.ts'
+import { attachSignature, isHardwarePath } from '../src/main/hardware/index.ts'
+import { createLedger } from '../src/main/hardware/ledger.ts'
 import { Store } from '../src/main/store.ts'
 import { disposeProviders, useOnlyCustomEndpointsForTests } from '../src/main/rpc.ts'
 
@@ -130,4 +131,39 @@ test('signing a message (for goldfelty.com sign-in) goes to the device', async (
   const connection = manager.connectHardware('ledger', [{ address: KEY.address, path: "44'/60'/0'/0/0" }], [8453])
   const sig = await manager.signMessage(connection.id, KEY.address, 'Sign in to goldfelty.com')
   assert.equal(verifyMessage('Sign in to goldfelty.com', sig), KEY.address)
+})
+
+test('an account on the legacy Ledger path (MEW, MyCrypto) is listed, connected and signs on that path', async (t) => {
+  const keyAt = (path) => HDNodeWallet.fromPhrase('test test test test test test test test test test test junk', undefined, `m/${path}`)
+  const signedWith = []
+  let open = 0
+  const device = createLedger({
+    open: async () => {
+      open++
+      return { close: async () => void open-- }
+    },
+    app: () => ({
+      getAddress: async (path) => ({ address: keyAt(path).address }),
+      clearSignTransaction: async (path, raw) => {
+        signedWith.push(path)
+        const sig = keyAt(path).signingKey.sign(Transaction.from(`0x${raw}`).unsignedHash)
+        return { r: sig.r.slice(2), s: sig.s.slice(2), v: sig.v.toString(16) }
+      },
+      signPersonalMessage: async () => assert.fail('not used')
+    }),
+    abort: () => undefined,
+    present: async () => true
+  })
+  const { url, state } = await chain(t)
+  const { manager } = setup(t, device, url)
+  const listed = await manager.hardwareAccounts('ledger', 0, 2)
+  const legacy = listed.find((a) => a.path === "44'/60'/0'/0")
+  assert.ok(legacy, 'the legacy account is offered')
+  assert.equal(legacy.address, keyAt("44'/60'/0'/0").address)
+  assert.ok(isHardwarePath(legacy.path), 'and the app accepts its path when connecting')
+  const connection = manager.connectHardware('ledger', [legacy], [8453])
+  await manager.sendTransaction(connection.id, 8453, { from: legacy.address, to: FRIEND, value: '0x1' })
+  assert.deepEqual(signedWith, ["44'/60'/0'/0"])
+  assert.equal(Transaction.from(state.raw).from, legacy.address, 'signed by the legacy account, checked before broadcast')
+  assert.equal(open, 0, 'every connection to the device was closed')
 })
