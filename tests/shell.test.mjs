@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { placeWindow, parseWindowState, backgroundFor, DEFAULT_SIZE, MIN_SIZE } from '../src/main/windowState.ts'
@@ -113,16 +113,17 @@ test('prefs remember the window across restarts and survive junk', () => {
     assert.equal(prefs.windowState, null)
     prefs.setWindowState({ bounds: { x: 10, y: 20, width: 1100, height: 700 }, maximized: true })
     assert.deepEqual(new Prefs(dir).windowState, { bounds: { x: 10, y: 20, width: 1100, height: 700 }, maximized: true })
-    // Other prefs are untouched.
+    // Kept in its own file: prefs.json is untouched.
+    assert.equal(existsSync(join(dir, 'prefs.json')), false)
     assert.equal(new Prefs(dir).theme, 'system')
 
     prefs.setWindowState({ bounds: { x: 'no' }, maximized: false })
     assert.equal(new Prefs(dir).windowState.bounds.width, 1100)
 
-    const file = join(dir, 'prefs.json')
-    const raw = JSON.parse(readFileSync(file, 'utf8'))
-    raw.window = { bounds: { x: 0, y: 0, width: -1, height: 5 } }
-    writeFileSync(file, JSON.stringify(raw))
+    const file = join(dir, 'window.json')
+    writeFileSync(file, JSON.stringify({ bounds: { x: 0, y: 0, width: -1, height: 5 } }))
+    assert.equal(new Prefs(dir).windowState, null)
+    writeFileSync(file, '{not json')
     const reloaded = new Prefs(dir)
     assert.equal(reloaded.windowState, null)
     assert.equal(reloaded.autoUpdate, true)
@@ -242,7 +243,9 @@ test('page items press the shortcuts the page already handles', () => {
     item.click()
   }
   byId(items, 'lock').click()
-  assert.deepEqual(calls, [['shortcut', ','], ...MENU_PAGES.map((p) => ['shortcut', p.key]), ['lock']])
+  byId(items, 'command-palette').click()
+  assert.equal(byId(items, 'command-palette').accelerator, 'CmdOrCtrl+K')
+  assert.deepEqual(calls, [['shortcut', ','], ...MENU_PAGES.map((p) => ['shortcut', p.key]), ['lock'], ['shortcut', 'k']])
 })
 
 test('the sidebar order the menu mirrors has not changed', () => {

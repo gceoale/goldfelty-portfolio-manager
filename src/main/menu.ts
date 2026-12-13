@@ -32,7 +32,7 @@ export interface MenuOptions {
 
 export interface MenuActions {
   lock: () => void
-  /** Press a shortcut the page handles itself: "," for Settings, "1" to "4" for pages. */
+  /** Press a shortcut the page handles itself: "," for Settings, "1" to "4" for pages, "k" for the command palette. */
   shortcut: (key: string) => void
   openUrl: (url: string) => void
 }
@@ -49,7 +49,7 @@ export function menuTemplate(opts: MenuOptions, actions: MenuActions): Item[] {
   const pageShortcut = (id: string, label: string, key: string): Item => ({
     id,
     label,
-    accelerator: `CmdOrCtrl+${key}`,
+    accelerator: `CmdOrCtrl+${key.toUpperCase()}`,
     registerAccelerator: false,
     click: () => actions.shortcut(key)
   })
@@ -103,6 +103,8 @@ export function menuTemplate(opts: MenuOptions, actions: MenuActions): Item[] {
   const view: Item = {
     label: 'View',
     submenu: [
+      pageShortcut('command-palette', isMac ? 'Command Palette…' : 'Command Palette', 'k'),
+      sep,
       ...MENU_PAGES.map((p) => pageShortcut(p.id, p.label, p.key)),
       sep,
       ...(isDev ? ([{ role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, sep] as Item[]) : []),
