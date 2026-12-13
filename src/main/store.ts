@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync, rmSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync, rmSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { seal, unseal, type SealedBlob } from './crypto.ts'
+import { seal, unseal, CorruptDataError, type SealedBlob } from './crypto.ts'
+import { writeFileAtomic } from './atomicFile.ts'
 import { matchRegistry } from '../shared/walletRegistry.ts'
 import { DEFAULT_SETTINGS, applySettingsPatch, normaliseSettings } from './settings.ts'
 import { sameAddress } from './addresses.ts'
@@ -100,6 +101,10 @@ interface LegacyState {
 
 export class Store {
   private readonly file: string
+  /** The last copy that opened cleanly, refreshed on every unlock. Same key, same protection. */
+  private readonly backupFile: string
+  /** Where an unreadable file is moved when the backup stands in for it. */
+  private readonly damagedFile: string
   private readonly legacyFile: string
   private key: Buffer | null = null
   private data: StoreData | null = null
@@ -107,6 +112,8 @@ export class Store {
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true })
     this.file = join(dataDir, 'state.enc')
+    this.backupFile = join(dataDir, 'state.enc.bak')
+    this.damagedFile = join(dataDir, 'state.enc.damaged')
     this.legacyFile = join(dataDir, 'state.json')
   }
 
@@ -120,10 +127,9 @@ export class Store {
    * since leaving it would defeat the point of encrypting anything.
    */
   open(key: Buffer): MigrationReport | null {
-    this.key = key
     if (existsSync(this.file)) {
-      const blob = JSON.parse(readFileSync(this.file, 'utf8')) as SealedBlob
-      const stored = JSON.parse(unseal(key, blob)) as Partial<StoreData>
+      const stored = this.readSealed(key)
+      this.key = key
       this.data = {
         ...empty(),
         ...stored,
@@ -136,6 +142,7 @@ export class Store {
       return null
     }
 
+    this.key = key
     if (existsSync(this.legacyFile)) {
       const legacy = JSON.parse(readFileSync(this.legacyFile, 'utf8')) as LegacyState
       const { data, report } = migrateLegacy(legacy)
@@ -148,6 +155,43 @@ export class Store {
     this.data = empty()
     this.persist()
     return null
+  }
+
+  /**
+   * Read and decrypt the store. If the file is damaged (cut short by a disk
+   * fault, say) but the last good copy opens with the same key, that copy is
+   * used and the damaged file kept aside. A key that opens neither is refused
+   * exactly as before, and nothing is moved.
+   */
+  private readSealed(key: Buffer): Partial<StoreData> {
+    const attempt = (path: string): { raw: string; stored: Partial<StoreData> } => {
+      const raw = readFileSync(path, 'utf8')
+      let blob: unknown
+      try {
+        blob = JSON.parse(raw)
+      } catch {
+        throw new CorruptDataError()
+      }
+      if (blob === null || typeof blob !== 'object') throw new CorruptDataError()
+      const stored = JSON.parse(unseal(key, blob as SealedBlob)) as Partial<StoreData>
+      return { raw, stored }
+    }
+    try {
+      const { raw, stored } = attempt(this.file)
+      writeFileAtomic(this.backupFile, raw)
+      return stored
+    } catch (error) {
+      if (!(error instanceof CorruptDataError) || !existsSync(this.backupFile)) throw error
+      let backup
+      try {
+        backup = attempt(this.backupFile)
+      } catch {
+        throw error
+      }
+      renameSync(this.file, this.damagedFile)
+      writeFileAtomic(this.file, backup.raw)
+      return backup.stored
+    }
   }
 
   /** Flush and forget. After this, nothing decrypted remains in this object. */
@@ -164,9 +208,7 @@ export class Store {
 
   private persist(): void {
     if (!this.data || !this.key) return
-    const tmp = `${this.file}.tmp`
-    writeFileSync(tmp, JSON.stringify(seal(this.key, JSON.stringify(this.data))), { mode: 0o600 })
-    renameSync(tmp, this.file)
+    writeFileAtomic(this.file, JSON.stringify(seal(this.key, JSON.stringify(this.data))))
   }
 
   flush(): void {
@@ -350,6 +392,8 @@ export class Store {
     const { account, settings, accountToken } = this.d
     this.data = { ...empty(), account, settings, accountToken }
     this.persist()
+    // The last good copy would otherwise keep what was just cleared until the next unlock.
+    if (this.key) writeFileAtomic(this.backupFile, readFileSync(this.file))
   }
 }
 

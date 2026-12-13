@@ -22,6 +22,9 @@ const scrypt = promisify(scryptCb) as (
  */
 export const KDF_PARAMS = { N: 131072, r: 8, p: 1, keyLength: 32 } as const
 const MAXMEM = 256 * 1024 * 1024
+/** AES-256-GCM, with the standard 96-bit IV and full 128-bit tag. */
+const IV_BYTES = 12
+const TAG_BYTES = 16
 
 export interface KdfDescriptor {
   name: 'scrypt'
@@ -83,8 +86,10 @@ export async function deriveKeyFor(password: string, kdf: KdfDescriptor): Promis
 }
 
 export function encryptWithKey(key: Buffer, plaintext: string, kdf: KdfDescriptor): EncryptedBlob {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  // A fresh random 96-bit IV per write. Each key encrypts few enough files
+  // over its life that a repeat is not a practical concern.
+  const iv = randomBytes(IV_BYTES)
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_BYTES })
   const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
   const authTag = cipher.getAuthTag()
   return {
@@ -112,11 +117,26 @@ export class CorruptVaultError extends Error {
   }
 }
 
+/**
+ * The IV and tag exactly as this file writes them, or null. Without a fixed
+ * tag length, some Node versions accept a GCM tag cut down to 4 bytes, which
+ * would make a forged file far easier to get accepted.
+ */
+function gcmParts(blob: { iv?: unknown; authTag?: unknown; ciphertext?: unknown }): { iv: Buffer; tag: Buffer; ciphertext: Buffer } | null {
+  if (typeof blob?.iv !== 'string' || typeof blob.authTag !== 'string' || typeof blob.ciphertext !== 'string') return null
+  const iv = Buffer.from(blob.iv, 'base64')
+  const tag = Buffer.from(blob.authTag, 'base64')
+  if (iv.length !== IV_BYTES || tag.length !== TAG_BYTES) return null
+  return { iv, tag, ciphertext: Buffer.from(blob.ciphertext, 'base64') }
+}
+
 export function decryptWithKey(key: Buffer, blob: EncryptedBlob): string {
-  const ciphertext = Buffer.from(blob.ciphertext, 'base64')
+  const parts = gcmParts(blob)
+  if (!parts || blob.cipher !== 'aes-256-gcm') throw new CorruptVaultError()
+  const { iv, tag, ciphertext } = parts
   if (blob.checksum !== sha256(ciphertext)) throw new CorruptVaultError()
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(blob.iv, 'base64'))
-  decipher.setAuthTag(Buffer.from(blob.authTag, 'base64'))
+  const decipher = createDecipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_BYTES })
+  decipher.setAuthTag(tag)
   try {
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
   } catch {
@@ -198,8 +218,8 @@ export class CorruptDataError extends Error {
 }
 
 export function seal(key: Buffer, plaintext: string): SealedBlob {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const iv = randomBytes(IV_BYTES)
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_BYTES })
   const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()])
   return {
     version: 1,
@@ -211,10 +231,12 @@ export function seal(key: Buffer, plaintext: string): SealedBlob {
 }
 
 export function unseal(key: Buffer, blob: SealedBlob): string {
-  const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(blob.iv, 'base64'))
-  decipher.setAuthTag(Buffer.from(blob.authTag, 'base64'))
+  const parts = gcmParts(blob)
+  if (!parts || blob.cipher !== 'aes-256-gcm') throw new CorruptDataError()
+  const decipher = createDecipheriv('aes-256-gcm', key, parts.iv, { authTagLength: TAG_BYTES })
+  decipher.setAuthTag(parts.tag)
   try {
-    return Buffer.concat([decipher.update(Buffer.from(blob.ciphertext, 'base64')), decipher.final()]).toString('utf8')
+    return Buffer.concat([decipher.update(parts.ciphertext), decipher.final()]).toString('utf8')
   } catch {
     // The key comes from the vault, so a tag failure here means the file was
     // altered or damaged, not that anybody typed something wrong.

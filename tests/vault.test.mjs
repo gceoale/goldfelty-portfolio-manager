@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, chmodSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Vault, VaultLockedError, WeakPasswordError } from '../src/main/vault.ts'
@@ -109,4 +109,25 @@ test('verify checks a password without unlocking', async (t) => {
   assert.equal(await vault.verify(PASSWORD), true)
   assert.equal(await vault.verify('Wr0ng&Password'), false)
   assert.equal(vault.isLocked, true)
+})
+
+test('a vault file that is not JSON is reported as damaged, not as a wrong password', async (t) => {
+  const dir = tempDir(t)
+  writeFileSync(join(dir, 'vault.json'), '{"version":1,"kdf":')
+  const vault = new Vault(dir)
+  await assert.rejects(vault.unlock(PASSWORD), CorruptVaultError)
+  writeFileSync(join(dir, 'vault.json'), 'null')
+  await assert.rejects(vault.unlock(PASSWORD), CorruptVaultError)
+})
+
+test('the vault and the version 1 copy are readable only by this user', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = tempDir(t)
+  await writeV1Vault(dir, PASSWORD)
+  // An old file left world-readable by an earlier build.
+  chmodSync(join(dir, 'vault.json'), 0o644)
+  const vault = new Vault(dir)
+  await vault.unlock(PASSWORD)
+  assert.equal(statSync(vault.path).mode & 0o777, 0o600)
+  assert.equal(statSync(vault.backupPath).mode & 0o777, 0o600)
+  assert.equal(existsSync(`${vault.path}.tmp`), false)
 })
