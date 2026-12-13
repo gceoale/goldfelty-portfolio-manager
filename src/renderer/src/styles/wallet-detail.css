@@ -1,0 +1,164 @@
+/* ---- one wallet's page ------------------------------------------------------------ */
+
+.wd-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Also .wallet-head, which tests look for; these undo its divider and stretching. */
+.wd-head.wallet-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 0;
+}
+
+.wd-head > .wd-total {
+  flex: none;
+}
+
+.wd-id {
+  flex: 1;
+  min-width: 0;
+}
+
+.wd-address {
+  font-size: 13px;
+  letter-spacing: 0.01em;
+  overflow-wrap: anywhere;
+  user-select: all;
+  color: var(--text);
+}
+
+.wd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wd-total {
+  text-align: right;
+}
+
+.wd-total-label {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.wd-total-value {
+  font-family: var(--serif);
+  font-size: 30px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.wd-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+.wd-status .dot {
+  align-self: flex-start;
+  margin-top: 5px;
+}
+
+.wd-status-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.wd-status-title {
+  font-weight: 500;
+}
+
+.wd-status-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.wd-status-away,
+.wd-status-unlinked {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+}
+
+.wd-empty {
+  padding: 14px 0 4px;
+  border-top: 0.5px solid var(--line);
+}
+
+.wd-empty p {
+  margin: 0 0 6px;
+}
+
+.wd-balances .wd-network th {
+  height: 34px;
+  padding-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  border-bottom: 0.5px solid var(--line);
+  text-align: left;
+}
+
+.wd-balances .wd-network th.num {
+  text-align: right;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.wd-network .wd-explorer {
+  margin-left: 10px;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.wd-network .wd-explorer:hover {
+  color: var(--text-2);
+}
+
+.wd-symbol {
+  font-weight: 500;
+}
+
+.wd-token-name {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.wd-footnote {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.wd-rename .row-label {
+  display: block;
+}
+
+.wd-rename .input {
+  width: 200px;
+}
+
+@media (max-width: 640px) {
+  .wd-head {
+    flex-wrap: wrap;
+  }
+
+  .wd-total {
+    text-align: left;
+    width: 100%;
+  }
+}

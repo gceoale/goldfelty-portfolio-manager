@@ -1,0 +1,133 @@
+/* ---- settings page ------------------------------------------------------------------------
+ * A section index beside the groups on wide windows, a strip of tabs above them on narrow
+ * ones. Each section's scroll-margin-top is also the line the index uses to decide which
+ * section is current, so the two layouts each set their own.
+ */
+
+.page-body.narrow.settings-body {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+  max-width: 960px;
+}
+
+.settings-index {
+  position: sticky;
+  top: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.settings-index button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  flex: none;
+}
+
+.settings-index button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.settings-index button.on {
+  background: var(--bg-selected);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.settings-sections {
+  min-width: 0;
+}
+
+.settings-section {
+  scroll-margin-top: 68px;
+  outline: none;
+}
+
+.settings-section + .settings-section {
+  margin-top: 26px;
+}
+
+.settings-section > .group {
+  margin-top: 0;
+}
+
+.settings-row-note {
+  color: var(--text-3);
+}
+
+.settings-confirm p {
+  margin: 0 0 10px;
+}
+
+.settings-confirm p:last-child {
+  margin-bottom: 0;
+}
+
+.settings-confirm .input {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.settings-inline-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.row-accessory .input.settings-wide-input {
+  width: 260px;
+}
+
+@media (max-width: 1040px) {
+  .page-body.narrow.settings-body {
+    display: block;
+    max-width: 760px;
+  }
+
+  .settings-index {
+    top: 52px;
+    z-index: 4;
+    flex-direction: row;
+    gap: 2px;
+    margin: -12px 0 14px;
+    padding: 8px 0;
+    overflow-x: auto;
+    background: var(--bg);
+    scrollbar-width: none;
+  }
+
+  .settings-index::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-index button {
+    height: 26px;
+    padding: 0 9px;
+  }
+
+  .settings-section {
+    scroll-margin-top: 108px;
+  }
+
+  .row-accessory .input.settings-wide-input {
+    width: 200px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-index button {
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+}

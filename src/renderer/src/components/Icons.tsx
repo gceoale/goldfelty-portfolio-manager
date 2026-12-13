@@ -1,9 +1,14 @@
-import type { JSX, SVGProps } from 'react'
+import type { JSX, ReactNode, SVGProps } from 'react'
 
-/** A small set of line icons, 16px on a 16px grid, drawn for this app. */
-type IconProps = SVGProps<SVGSVGElement> & { size?: number }
+/**
+ * A small set of line icons, 16px on a 16px grid, drawn for this app.
+ * Decorative by default (hidden from screen readers). Give one a `title` or
+ * `aria-label` when it is the only thing saying what something means.
+ */
+type IconProps = SVGProps<SVGSVGElement> & { size?: number; title?: string }
 
-function Svg({ size = 16, children, ...rest }: IconProps & { children: React.ReactNode }): JSX.Element {
+function Svg({ size = 16, title, children, ...rest }: IconProps & { children: ReactNode }): JSX.Element {
+  const label = title ?? rest['aria-label']
   return (
     <svg
       width={size}
@@ -14,9 +19,11 @@ function Svg({ size = 16, children, ...rest }: IconProps & { children: React.Rea
       strokeWidth={1.4}
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden="true"
+      focusable="false"
+      {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}
       {...rest}
     >
+      {title ? <title>{title}</title> : null}
       {children}
     </svg>
   )
