@@ -1,4 +1,6 @@
-import { BackendRefusal, getJson, jsonRpc, postJson, request } from './http.ts'
+import { BackendError, BackendRefusal, getJson, jsonRpc, postJson, request, xrplCall } from './http.ts'
+import { readXrpAccount } from './xrpl.ts'
+import { SOLANA_TOKEN_2022_PROGRAM, SOLANA_TOKEN_PROGRAM, tronToHex20 } from '../addresses.ts'
 import type { Chain, Settings, TokenDef } from '../../shared/types.ts'
 
 /**
@@ -77,63 +79,94 @@ async function readUtxo(chain: Chain, address: string, tokens: TokenDef[], setti
 /* ---- Solana ------------------------------------------------------------------------ */
 
 interface ParsedTokenAccount {
-  account: { data: { parsed: { info: { tokenAmount: { amount: string } } } } }
+  account?: { data?: { parsed?: { info?: { mint?: string; tokenAmount?: { amount?: string } } } } }
 }
 
+const units = (value: unknown, what: string): bigint => {
+  if (typeof value === 'string' && /^\d{1,40}$/.test(value)) return BigInt(value)
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return BigInt(value)
+  throw new BackendError(`Unexpected ${what} in the answer.`)
+}
+
+/**
+ * SOL, and every token account the owner has under either token program
+ * (the original SPL Token program and Token-2022), summed per mint. Two
+ * requests cover every token, however many there are.
+ */
 async function readSolana(chain: Chain, address: string, tokens: TokenDef[], settings: Settings): Promise<Map<string, bigint>> {
   const out = new Map<string, bigint>()
-  for (const token of tokens) {
-    if (token.address === null) {
-      const r = await jsonRpc<{ value: number }>(chain.id, settings, 'getBalance', [address, { commitment: 'confirmed' }])
-      out.set(token.key, BigInt(r.value))
-      continue
+  const native = tokens.filter((t) => t.address === null)
+  const spl = tokens.filter((t) => t.address !== null)
+  if (native.length > 0) {
+    const r = await jsonRpc<{ value: number }>(chain.id, settings, 'getBalance', [address, { commitment: 'confirmed' }])
+    const lamports = units(r?.value, 'SOL balance')
+    for (const t of native) out.set(t.key, lamports)
+  }
+  if (spl.length > 0) {
+    const byMint = new Map<string, bigint>()
+    for (const programId of [SOLANA_TOKEN_PROGRAM, SOLANA_TOKEN_2022_PROGRAM]) {
+      const r = await jsonRpc<{ value: ParsedTokenAccount[] }>(chain.id, settings, 'getTokenAccountsByOwner', [
+        address,
+        { programId },
+        { encoding: 'jsonParsed', commitment: 'confirmed' }
+      ])
+      if (!Array.isArray(r?.value)) throw new BackendError('Unexpected answer from Solana.')
+      for (const acct of r.value) {
+        const info = acct.account?.data?.parsed?.info
+        if (!info?.mint) continue
+        byMint.set(info.mint, (byMint.get(info.mint) ?? 0n) + units(info.tokenAmount?.amount, 'token amount'))
+      }
     }
-    const r = await jsonRpc<{ value: ParsedTokenAccount[] }>(chain.id, settings, 'getTokenAccountsByOwner', [
-      address,
-      { mint: token.address },
-      { encoding: 'jsonParsed', commitment: 'confirmed' }
-    ])
-    let sum = 0n
-    for (const acct of r.value ?? []) sum += BigInt(acct.account.data.parsed.info.tokenAmount.amount)
-    out.set(token.key, sum)
+    for (const t of spl) out.set(t.key, byMint.get(t.address!) ?? 0n)
   }
   return out
 }
 
-/* ---- Tron (TronGrid) ------------------------------------------------------------------ */
+/* ---- Tron -------------------------------------------------------------------------- */
 
-interface TronAccount {
-  balance?: number
-  trc20?: Array<Record<string, string>>
+/** balanceOf(address) */
+const BALANCE_OF = '70a08231'
+
+/** A TRC-20 balance, asked of the token contract itself. */
+export async function readTrc20Balance(chain: Chain, settings: Settings, owner: string, contract: string): Promise<bigint> {
+  const r = await postJson<{ result?: { result?: boolean; message?: string }; constant_result?: string[] }>(chain.id, settings, '/wallet/triggerconstantcontract', {
+    owner_address: owner,
+    contract_address: contract,
+    function_selector: 'balanceOf(address)',
+    parameter: tronToHex20(owner).padStart(64, '0'),
+    visible: true
+  })
+  const word = r.constant_result?.[0]
+  if (!r.result?.result || typeof word !== 'string' || !/^[0-9a-f]{64}$/i.test(word)) throw new BackendError('Unexpected answer from Tron.')
+  return BigInt('0x' + word)
 }
 
+/**
+ * TRX from the account, and each TRC-20 balance from its contract. These
+ * are the full node's own calls, so any Tron endpoint can answer them.
+ */
 async function readTron(chain: Chain, address: string, tokens: TokenDef[], settings: Settings): Promise<Map<string, bigint>> {
-  const body = await getJson<{ data?: TronAccount[]; success?: boolean }>(chain.id, settings, `/v1/accounts/${encodeURIComponent(address)}`)
-  if (body.success === false || !Array.isArray(body.data)) throw new Error('Unexpected answer from TronGrid.')
-  // An address that has never received anything has no account yet: that is a zero balance.
-  const account = body.data[0] ?? {}
-  const trc20 = new Map<string, string>()
-  for (const entry of account.trc20 ?? []) for (const [contract, amount] of Object.entries(entry)) trc20.set(contract, amount)
   const out = new Map<string, bigint>()
-  for (const token of tokens) {
-    out.set(token.key, token.address === null ? BigInt(account.balance ?? 0) : BigInt(trc20.get(token.address) ?? '0'))
+  if (tokens.some((t) => t.address === null)) {
+    const account = await postJson<{ balance?: number | string; address?: string }>(chain.id, settings, '/wallet/getaccount', { address, visible: true })
+    if (!account || typeof account !== 'object') throw new BackendError('Unexpected answer from Tron.')
+    // An address that has never received anything has no account yet: that is a zero balance.
+    const sun = account.balance === undefined ? 0n : units(account.balance, 'TRX balance')
+    for (const t of tokens) if (t.address === null) out.set(t.key, sun)
+  }
+  for (const t of tokens) {
+    if (t.address !== null) out.set(t.key, await readTrc20Balance(chain, settings, address, t.address))
   }
   return out
 }
 
 /* ---- XRP Ledger --------------------------------------------------------------------- */
 
+/** The whole balance, reserve included: it is still the owner's. backends/xrpl.ts says what can be sent. */
 async function readXrp(chain: Chain, address: string, tokens: TokenDef[], settings: Settings): Promise<Map<string, bigint>> {
   try {
-    const body = await postJson<{ result?: { account_data?: { Balance?: string }; error?: string; status?: string } }>(chain.id, settings, '', {
-      method: 'account_info',
-      params: [{ account: address, ledger_index: 'validated' }]
-    })
-    const result = body.result
-    // An address that was never funded doesn't exist on the ledger yet: zero.
-    if (result?.error === 'actNotFound') return nativeOnly(tokens, 0n)
-    if (!result?.account_data?.Balance) throw new Error('Unexpected answer from the XRP Ledger.')
-    return nativeOnly(tokens, BigInt(result.account_data.Balance))
+    const account = await readXrpAccount(chain.id, settings, address)
+    return nativeOnly(tokens, account.balance)
   } catch (error) {
     if (error instanceof BackendRefusal && /actNotFound/.test(error.body)) return nativeOnly(tokens, 0n)
     throw error
@@ -156,8 +189,8 @@ export async function readHeight(chain: Chain, settings: Settings): Promise<numb
       return Number(body.block_header?.raw_data?.number ?? NaN)
     }
     case 'xrp': {
-      const body = await postJson<{ result?: { ledger_current_index?: number } }>(chain.id, settings, '', { method: 'ledger_current', params: [{}] })
-      return Number(body.result?.ledger_current_index ?? NaN)
+      const result = await xrplCall<{ ledger_current_index?: number }>(chain.id, settings, 'ledger_current', {})
+      return Number(result.ledger_current_index ?? NaN)
     }
     default:
       throw new Error('Not a chain with an API.')
