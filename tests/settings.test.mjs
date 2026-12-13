@@ -10,6 +10,7 @@ import {
   normaliseSettings
 } from '../src/main/settings.ts'
 import { CHAINS, CHAIN_BY_ID, DEFAULT_CHAIN_IDS } from '../src/shared/chains.ts'
+import { CURRENCIES, isCurrencyCode } from '../src/shared/currencies.ts'
 
 const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS).sort()
 const EVM_IDS = CHAINS.filter((c) => c.family === 'evm').map((c) => c.id)
@@ -19,7 +20,7 @@ const NON_EVM_IDS = CHAINS.filter((c) => c.family !== 'evm').map((c) => c.id)
 function assertSane(s) {
   assert.deepEqual(Object.keys(s).sort(), SETTING_KEYS, 'exactly the known keys')
   assert.ok(['dark', 'light', 'system'].includes(s.theme))
-  assert.ok(['USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD'].includes(s.currency))
+  assert.ok(isCurrencyCode(s.currency), s.currency)
   assert.ok(Number.isInteger(s.autoLockMinutes) && s.autoLockMinutes >= AUTO_LOCK_LIMITS.min && s.autoLockMinutes <= AUTO_LOCK_LIMITS.max)
   assert.ok(Number.isInteger(s.refreshIntervalSeconds) && s.refreshIntervalSeconds >= REFRESH_LIMITS.min && s.refreshIntervalSeconds <= REFRESH_LIMITS.max)
   assert.equal(typeof s.hideBalances, 'boolean')
@@ -246,4 +247,17 @@ test('normalising is idempotent, and survives JSON', () => {
   assertSane(once)
   assert.deepEqual(normaliseSettings(once), once)
   assert.deepEqual(normaliseSettings(JSON.parse(JSON.stringify(once))), once)
+})
+
+/* ---- Currencies ------------------------------------------------------------ */
+
+test('every offered currency is accepted, and nothing else is', () => {
+  assert.ok(CURRENCIES.length > 0)
+  for (const { code } of CURRENCIES) {
+    assert.equal(applySettingsPatch(DEFAULT_SETTINGS, { currency: code }).currency, code)
+    assert.equal(normaliseSettings({ currency: code }).currency, code)
+  }
+  for (const bad of ['usd', 'eur', ' EUR', 'XYZ', 'BTC', '', null, 1, {}, ['EUR']]) {
+    assert.equal(applySettingsPatch(DEFAULT_SETTINGS, { currency: bad }).currency, DEFAULT_SETTINGS.currency, String(bad))
+  }
 })
