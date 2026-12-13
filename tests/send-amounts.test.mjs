@@ -170,9 +170,18 @@ test('the quote refuses the same bad amounts', async (t) => {
   }
 })
 
-test.todo(
-  'amounts above 2^256 - 1 base units should be refused as BAD_AMOUNT: parseAmount (src/main/transfers.ts:141) only checks > 0, so a native send passes a 257-bit value to the wallet and an ERC-20 send fails later with a raw ethers "value out-of-bounds" error'
-)
+test('amounts past the largest on-chain value are refused as BAD_AMOUNT', async (t) => {
+  const { sent, send } = setup(t)
+  // 2^256 wei, written in ETH: one more than any wallet could hold.
+  const tooBig = formatUnitsExact(2n ** 256n, 18)
+  await refused(send, ETH, tooBig)
+  assert.equal(sent.length, 0)
+})
+
+function formatUnitsExact(units, decimals) {
+  const s = units.toString().padStart(decimals + 1, '0')
+  return `${s.slice(0, -decimals)}.${s.slice(-decimals)}`
+}
 
 /* ---- The form and the main process agree ----------------------------------- */
 
@@ -233,9 +242,15 @@ test('lookalikes are caught on other chains’ formats too', () => {
   assert.equal(lookalikeOf(sol, [sol]), null)
 })
 
-test.todo(
-  'lookalikeOf compares case-insensitively for every format (src/main/transfers.ts:176-180), so a Solana or other base58 recipient that differs from a known address only in letter case counts as “known” and gets no warning, though it is a different address; sameAddress already knows which formats are case-sensitive'
-)
+test('a base58 address that differs only in letter case is a lookalike, not the same address', () => {
+  const sol = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+  const caseOnly = sol.slice(0, 10) + sol.slice(10, 20).toLowerCase() + sol.slice(20)
+  assert.notEqual(caseOnly, sol)
+  assert.equal(lookalikeOf(caseOnly, [sol], 'solana'), sol)
+  assert.equal(lookalikeOf(sol, [sol], 'solana'), null)
+  // EVM checksums are only letter case, so there it is the same address.
+  assert.equal(lookalikeOf(KNOWN.toLowerCase(), [KNOWN], 'evm'), null)
+})
 
 test('the quote warns about a lookalike of an address you’ve sent to, and not about that address', async (t) => {
   const { store, wallet } = setup(t)

@@ -57,9 +57,13 @@ test('anything that isn’t an object normalises to the defaults', () => {
   assert.deepEqual(normaliseSettings([]), DEFAULT_SETTINGS)
 })
 
-test.todo(
-  'normaliseSettings({}) and normaliseSettings(undefined) return customRpc and enabledChains that are the same objects as DEFAULT_SETTINGS’, so mutating the result in place would change the defaults (src/main/settings.ts:122-125; latent, nothing mutates them in place today)'
-)
+test('normalised settings never share objects with the defaults', () => {
+  for (const raw of [{}, undefined, null, { theme: 'dark' }]) {
+    const out = normaliseSettings(raw)
+    assert.notEqual(out.customRpc, DEFAULT_SETTINGS.customRpc)
+    assert.notEqual(out.enabledChains, DEFAULT_SETTINGS.enabledChains)
+  }
+})
 
 /* ---- Unknown keys --------------------------------------------------------- */
 
