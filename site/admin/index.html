@@ -9,6 +9,7 @@
 <title>Owner dashboard · Goldfelty</title>
 <link rel="icon" href="/icon.png?v=2" />
 <link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/admin/admin.css?v=1" />
 </head>
 <body>
 <div class="wrap">
@@ -44,12 +45,20 @@
 
   <section id="people-section" hidden>
     <h2>Accounts</h2>
-    <p class="muted">Largest shared totals first, then everyone else by sign-up date. Up to 500.</p>
-    <div class="scroll"><table id="people"><thead><tr><th>Username</th><th>Email</th><th>Joined</th><th class="num">Wallets</th><th class="num">Portfolio</th><th>Reported</th></tr></thead><tbody></tbody></table></div>
+    <p class="muted" id="people-note">Largest shared totals first, then everyone else by sign-up date. Up to 500.</p>
+    <form class="signin" id="search" role="search">
+      <input id="query" type="search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Username, email or address" aria-label="Search accounts" />
+      <button class="btn" type="submit">Search</button>
+      <button class="btn plain" type="button" id="clear-search">Clear</button>
+      <button class="btn plain" type="button" id="export">Export CSV</button>
+    </form>
+    <p class="muted" id="search-status" aria-live="polite"></p>
+    <div class="scroll"><table id="people"><thead><tr><th>Username</th><th>Email</th><th>Address</th><th>Joined</th><th class="num">Wallets</th><th class="num">Portfolio</th><th>Reported</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <footer><span>Not linked from anywhere. Only someone with the admin token sees anything here.</span></footer>
 </div>
-<script src="/admin/admin.js?v=3"></script>
+<script src="/admin/accounts.js?v=1"></script>
+<script src="/admin/admin.js?v=4"></script>
 </body>
 </html>

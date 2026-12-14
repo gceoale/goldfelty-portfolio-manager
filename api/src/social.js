@@ -1,4 +1,5 @@
-import { json, bearer, sameString, sha256hex, randomToken, rateLimit, MIN_ADMIN_TOKEN, SECURITY_HEADERS } from './accounts.js'
+import { json, fail, randomToken, readJson as readJsonBody, SECURITY_HEADERS } from './http.js'
+import { rateLimit, adminGate, MIN_ADMIN_TOKEN } from './limits.js'
 
 /**
  * Goldfelty's social autopilot, server side.
@@ -252,30 +253,8 @@ export function queueView(queue) {
   }
 }
 
-async function checkAdmin(request, adminToken) {
-  if (typeof adminToken !== 'string' || adminToken.length < MIN_ADMIN_TOKEN) {
-    return json(503, { message: 'Admin access is not set up.' })
-  }
-  const supplied = bearer(request)
-  if (!supplied || !sameString(await sha256hex(supplied), await sha256hex(adminToken))) {
-    return json(401, { message: 'Wrong admin token.' })
-  }
-  return null
-}
-
-async function readJson(request, limit) {
-  if (!String(request.headers.get('content-type') ?? '').startsWith('application/json')) {
-    return [null, json(415, { message: 'Send JSON.' })]
-  }
-  if (Number(request.headers.get('content-length') ?? 0) > limit) return [null, json(413, { message: 'Request too large.' })]
-  const text = await request.text()
-  if (text.length > limit) return [null, json(413, { message: 'Request too large.' })]
-  try {
-    return [JSON.parse(text), null]
-  } catch {
-    return [null, json(400, { message: 'Malformed request body.' })]
-  }
-}
+/** Reads a JSON object body of at most `limit` bytes. */
+const readJson = (request, limit) => readJsonBody(request, limit)
 
 // ---- OAuth -----------------------------------------------------------------
 
@@ -418,7 +397,8 @@ export async function handleSocial(db, request, now = Date.now(), options = {}) 
   if (!path.startsWith('/v1/admin/social')) return null
   const limited = await rateLimit(db, request, 'social', now)
   if (limited) return limited
-  const denied = await checkAdmin(request, options.adminToken)
+  // Wrong tokens here count towards the same guessing limit as the stats.
+  const denied = await adminGate(db, request, options.adminToken, now)
   if (denied) return denied
   const kv = store(db, await sealingKey(options.adminToken))
   const route = `${request.method} ${path.slice('/v1/admin/social'.length) || '/'}`
@@ -445,11 +425,11 @@ export async function handleSocial(db, request, now = Date.now(), options = {}) 
     const { config = {} } = await kv.load(['config'])
     for (const [field, value] of Object.entries(body.set || {})) {
       const [clean, problem] = checkField(field, value)
-      if (problem) return json(400, { message: problem })
+      if (problem) return fail(400, problem)
       setPath(config, field, clean)
     }
     for (const field of body.clear || []) {
-      if (!FIELDS[field]) return json(400, { message: `Unknown setting ${field}.` })
+      if (!FIELDS[field]) return fail(400, `Unknown setting ${field}.`)
       setPath(config, field, undefined)
     }
     await kv.save('config', config, now)
@@ -460,7 +440,7 @@ export async function handleSocial(db, request, now = Date.now(), options = {}) 
     const [body, bad] = await readJson(request, MAX_FACTS * 4)
     if (bad) return bad
     const text = String(body.text ?? '')
-    if (text.length > MAX_FACTS) return json(400, { message: `Keep the facts under ${MAX_FACTS} characters.` })
+    if (text.length > MAX_FACTS) return fail(400, `Keep the facts under ${MAX_FACTS} characters.`)
     await kv.save('facts', { text, updatedAt: new Date(now).toISOString() }, now)
     return json(200, { ok: true })
   }
@@ -489,8 +469,8 @@ export async function handleSocial(db, request, now = Date.now(), options = {}) 
     }
     const { config = {} } = await kv.load(['config'])
     const pc = config[platform] || {}
-    if (!pc.clientId) return json(400, { message: `Add the ${PLATFORMS[platform].label} client ID first.` })
-    if (platform === 'youtube' && !pc.clientSecret) return json(400, { message: 'Add the YouTube client secret first.' })
+    if (!pc.clientId) return fail(400, `Add the ${PLATFORMS[platform].label} client ID first.`)
+    if (platform === 'youtube' && !pc.clientSecret) return fail(400, 'Add the YouTube client secret first.')
     await db.socialSweep('oauth:', new Date(now - OAUTH_TTL_MS).toISOString())
     const state = randomToken()
     const { verifier, challenge } = await pkcePair()
@@ -520,7 +500,7 @@ export async function handleSocial(db, request, now = Date.now(), options = {}) 
     const [body, bad] = await readJson(request, MAX_STATE_BYTES)
     if (bad) return bad
     if (body.queue) {
-      if (!Array.isArray(body.queue.items)) return json(400, { message: 'queue.items must be a list.' })
+      if (!Array.isArray(body.queue.items)) return fail(400, 'queue.items must be a list.')
       await kv.save('queue', { items: body.queue.items }, now)
     }
     if (body.autopilot && typeof body.autopilot === 'object') await kv.save('autopilot', body.autopilot, now)
@@ -555,5 +535,5 @@ export async function handleSocial(db, request, now = Date.now(), options = {}) 
     return json(200, { ok: true, skipped })
   }
 
-  return json(404, { message: 'Not found.' })
+  return fail(404, 'Not found.')
 }

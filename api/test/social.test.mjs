@@ -218,9 +218,14 @@ test('the queue view shows what is next and what happened', () => {
 test('the deployed Worker routes social requests and answers CORS preflight for PUT', async () => {
   const database = fakeD1()
   const env = { DB: database, ADMIN_TOKEN: ADMIN }
-  const pre = await worker.fetch(new Request('https://api.goldfelty.com/v1/admin/social/config', { method: 'OPTIONS' }), env)
+  const site = { origin: 'https://goldfelty.com' }
+  const pre = await worker.fetch(
+    new Request('https://api.goldfelty.com/v1/admin/social/config', { method: 'OPTIONS', headers: { ...site, 'access-control-request-method': 'PUT' } }),
+    env
+  )
+  assert.equal(pre.status, 204)
   assert.match(pre.headers.get('access-control-allow-methods'), /PUT/)
-  const res = await worker.fetch(new Request('https://api.goldfelty.com/v1/admin/social', { headers: { authorization: `Bearer ${ADMIN}` } }), env)
+  const res = await worker.fetch(new Request('https://api.goldfelty.com/v1/admin/social', { headers: { ...site, authorization: `Bearer ${ADMIN}` } }), env)
   assert.equal(res.status, 200)
   assert.equal(res.headers.get('access-control-allow-origin'), 'https://goldfelty.com')
   assert.equal((await worker.fetch(new Request('https://api.goldfelty.com/v1/health'), env)).status, 200)

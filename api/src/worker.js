@@ -1,5 +1,5 @@
 import { handleRequest } from './accounts.js'
-import { handleSocial } from './social.js'
+import { fail } from './http.js'
 
 /**
  * The Cloudflare entry point. Everything it does is wire D1 to the logic in
@@ -34,6 +34,52 @@ export function d1(database) {
           .run()
       }
       return Number(row?.count ?? 0)
+    },
+    /** The current count in a window, without adding to it. */
+    async peek(key, window) {
+      const row = await database.prepare('SELECT count FROM rate_limits WHERE key = ? AND bucket = ?').bind(key, window).first()
+      return Number(row?.count ?? 0)
+    },
+    /** Records a used deletion nonce (already hashed). False if it was seen before. */
+    async useNonce(nonceHash, now) {
+      const row = await database
+        .prepare('INSERT INTO used_nonces (nonce, used_at) VALUES (?, ?) ON CONFLICT (nonce) DO NOTHING RETURNING nonce')
+        .bind(nonceHash, now)
+        .first()
+      // A nonce outlives its signed request by far; an hour is plenty.
+      if (Math.random() < 0.05) {
+        await database.prepare('DELETE FROM used_nonces WHERE used_at < ?').bind(now - 3600_000).run()
+      }
+      return Boolean(row)
+    },
+    /** Deletes an account and everything stored with it, children first. */
+    async deleteAccount(accountId) {
+      const statements = [
+        database.prepare('DELETE FROM reports WHERE account_id = ?').bind(accountId),
+        database.prepare('DELETE FROM api_tokens WHERE account_id = ?').bind(accountId),
+        database.prepare('DELETE FROM accounts WHERE id = ?').bind(accountId)
+      ]
+      // One transaction on D1, so a failure can't leave half an account.
+      if (typeof database.batch === 'function') await database.batch(statements)
+      else for (const statement of statements) await statement.run()
+    },
+    /** Admin search: a case-insensitive substring of username, email or address. */
+    async searchAccounts({ q, limit, offset }) {
+      const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+      const where = q
+        ? "WHERE a.username LIKE ?1 ESCAPE '\\' OR lower(a.email) LIKE ?1 ESCAPE '\\' OR lower(a.address) LIKE ?1 ESCAPE '\\'"
+        : ''
+      const args = q ? [pattern] : []
+      const total = await database.prepare(`SELECT COUNT(*) AS n FROM accounts a ${where}`).bind(...args).first()
+      const rows = await database
+        .prepare(
+          'SELECT a.username, a.email, a.address, a.created_at AS createdAt, r.value, r.currency, r.wallets, r.reported_at AS reportedAt ' +
+            `FROM accounts a LEFT JOIN reports r ON r.account_id = a.id ${where} ` +
+            'ORDER BY r.value IS NULL, r.value DESC, a.created_at DESC, a.id LIMIT ? OFFSET ?'
+        )
+        .bind(...args, limit, offset)
+        .all()
+      return { total: Number(total?.n ?? 0), accounts: rows.results ?? [] }
     },
     async setToken(accountId, tokenHash) {
       await database
@@ -74,7 +120,7 @@ export function d1(database) {
         .all()
       const people = await database
         .prepare(
-          'SELECT a.username, a.email, a.created_at AS createdAt, r.value, r.currency, r.wallets, r.reported_at AS reportedAt ' +
+          'SELECT a.username, a.email, a.address, a.created_at AS createdAt, r.value, r.currency, r.wallets, r.reported_at AS reportedAt ' +
             'FROM accounts a LEFT JOIN reports r ON r.account_id = a.id ' +
             'ORDER BY r.value IS NULL, r.value DESC, a.created_at DESC LIMIT 500'
         )
@@ -127,27 +173,13 @@ export function d1(database) {
 
 export default {
   async fetch(request, env) {
-    if (!env.DB) {
-      return new Response(JSON.stringify({ message: 'Database binding missing.' }), {
-        status: 500,
-        headers: { 'content-type': 'application/json' }
-      })
-    }
+    if (!env.DB) return fail(500, 'Database binding missing.', 'server_error')
     try {
-      const db = d1(env.DB)
-      const options = { adminToken: env.ADMIN_TOKEN }
-      if (request.method !== 'OPTIONS') {
-        const social = await handleSocial(db, request, Date.now(), options)
-        if (social) return social
-      }
-      return await handleRequest(db, request, Date.now(), options)
+      return await handleRequest(d1(env.DB), request, Date.now(), { adminToken: env.ADMIN_TOKEN })
     } catch (error) {
       // Never leak internals to the caller; the detail goes to the log tail.
       console.error('unhandled', error)
-      return new Response(JSON.stringify({ message: 'Something went wrong.' }), {
-        status: 500,
-        headers: { 'content-type': 'application/json' }
-      })
+      return fail(500, 'Something went wrong.', 'server_error')
     }
   }
 }

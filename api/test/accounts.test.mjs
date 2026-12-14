@@ -174,11 +174,37 @@ test('handles malformed bodies and unknown routes', async () => {
   assert.deepEqual(await appHealth.json(), { ok: true })
 })
 
-test('answers CORS preflight for the site only', async () => {
+test('answers CORS preflight for the site’s admin pages only', async () => {
   const db = makeDb()
-  const res = await handleRequest(db, new Request('https://api.goldfelty.com/v1/accounts', { method: 'OPTIONS' }))
-  assert.equal(res.status, 204)
-  assert.equal(res.headers.get('access-control-allow-origin'), 'https://goldfelty.com')
+  const pre = (path, origin, method = 'GET') =>
+    handleRequest(db, new Request(`https://api.goldfelty.com${path}`, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': method } }))
+  const ok = await pre('/v1/admin/stats', 'https://goldfelty.com')
+  assert.equal(ok.status, 204)
+  assert.equal(ok.headers.get('access-control-allow-origin'), 'https://goldfelty.com')
+  assert.match(ok.headers.get('access-control-allow-headers'), /authorization/)
+  assert.match(ok.headers.get('vary'), /origin/i)
+  // The desktop app doesn't use CORS, so the account routes never allow it.
+  const app = await pre('/v1/accounts', 'https://goldfelty.com', 'POST')
+  assert.equal(app.status, 403)
+  assert.equal(app.headers.get('access-control-allow-origin'), null)
+  const other = await pre('/v1/admin/stats', 'https://evil.example')
+  assert.equal(other.status, 403)
+  assert.equal(other.headers.get('access-control-allow-origin'), null)
+  assert.equal((await pre('/v1/admin/stats', 'https://goldfelty.com', 'PATCH')).status, 403)
+  // A bare OPTIONS (not a preflight) just lists methods.
+  const bare = await handleRequest(db, new Request('https://api.goldfelty.com/v1/accounts', { method: 'OPTIONS' }))
+  assert.equal(bare.status, 204)
+  assert.equal(bare.headers.get('access-control-allow-origin'), null)
+})
+
+test('only admin responses carry an allow-origin, and only for the site', async () => {
+  const db = makeDb()
+  const get = (path, origin) => handleRequest(db, new Request(`https://api.goldfelty.com${path}`, { headers: origin ? { origin } : {} }), Date.now(), { adminToken: ADMIN })
+  assert.equal((await get('/v1/health', 'https://goldfelty.com')).headers.get('access-control-allow-origin'), null)
+  assert.equal((await get('/v1/accounts/username-available?username=zed')).headers.get('access-control-allow-origin'), null)
+  assert.equal((await get('/v1/admin/stats', 'https://goldfelty.com')).headers.get('access-control-allow-origin'), 'https://goldfelty.com')
+  assert.equal((await get('/v1/admin/stats', 'https://evil.example')).headers.get('access-control-allow-origin'), null)
+  assert.equal((await get('/v1/admin/stats')).headers.get('access-control-allow-origin'), null)
 })
 
 test('username rules are shared, not duplicated', () => {

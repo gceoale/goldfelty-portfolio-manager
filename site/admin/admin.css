@@ -1,0 +1,20 @@
+/* Owner dashboard additions: account search and the address column. */
+
+#search {
+  margin: 4px 0 8px;
+}
+
+#search-status:empty {
+  display: none;
+}
+
+#people td.address {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#export[disabled] {
+  opacity: 0.6;
+  cursor: progress;
+}
