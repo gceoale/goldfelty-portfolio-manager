@@ -35,6 +35,16 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # Checked before the long builds: a release needs its notes.
+      - name: Release notes for this version
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
+        env:
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$REF" == refs/tags/v* ]]; then VERSION="${REF_NAME#v}"; else VERSION="$INPUT_VERSION"; fi
+          node scripts/release-notes.mjs "$VERSION" > /dev/null
 
   build:
     name: ${{ matrix.label }}
@@ -201,9 +211,30 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
     runs-on: ubuntu-latest
     steps:
+      # Only for the release notes. Checked out first: checkout empties the
+      # folder, which would take the downloaded installers with it.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      # This version's section of .github/RELEASE_NOTES.md is the release text.
+      - name: Release notes
+        env:
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$REF" == refs/tags/v* ]]; then VERSION="${REF_NAME#v}"; else VERSION="$INPUT_VERSION"; fi
+          mkdir -p notes
+          node scripts/release-notes.mjs "$VERSION" notes/release.md
+          cat notes/release.md
 
       - name: List what will be attached
         run: find artifacts -type f -printf '%10s  %p\n' | sort -k2
@@ -248,4 +279,4 @@ jobs:
           fail_on_unmatched_files: true
           # The notes in the repository are the release text. GitHub's
           # generated list of PRs replaced them when both were set.
-          body_path: .github/RELEASE_NOTES.md
+          body_path: notes/release.md
