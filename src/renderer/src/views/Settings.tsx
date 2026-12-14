@@ -21,6 +21,7 @@ import {
   type SettingsSectionId
 } from '../lib/settingsPage.ts'
 import '../styles/settings.css'
+import '../styles/settings-networks.css'
 
 const api = window.goldfelty
 const TERMS_URL = 'https://goldfelty.com/terms/'

@@ -11,11 +11,18 @@
  *   - a mock JSON-RPC node and price feed, so balances are deterministic.
  *
  * It walks setup, connects the wallet, signs up, reads balances, sends ETH,
- * SOL and BTC (checking each transfer and its fee (0.5% here) go where they
- * should), visits every
- * page, locks and unlocks, and fails on any console error or CSP violation.
+ * SOL and BTC (checking each transfer and its fee go where they should, at
+ * 0.5% and, for a send over $10,000, 0.3% above the first $10,000), adds a
+ * price alert, searches and scans networks, hides small balances, exports
+ * both CSVs, opens the Ledger and Trezor sheets with no device plugged in,
+ * visits every page, locks and unlocks, and fails on any console error or
+ * CSP violation.
  *
- *   npm run build && xvfb-run -a node scripts/e2e.cjs
+ *   npm run build && xvfb-run -a node scripts/e2e.cjs     (Linux)
+ *   npm run build && node scripts/e2e.cjs                 (macOS, Windows)
+ *
+ * The fake wallets' page needs Playwright's Chromium (npx playwright install
+ * chromium); without it, an installed Google Chrome is used instead.
  *
  * Screenshots land in SHOT_DIR (default: release/e2e).
  */
@@ -108,7 +115,8 @@ function rpcAnswer(chainId, call) {
     case 'eth_getBalance': {
       // Ethereum's balance wanders a little between refreshes, so the chart has a shape.
       const wobble = BigInt(Math.round(Math.sin(drift / 2) * 1e17 + drift * 2e16))
-      return '0x' + (chainId === 1 ? 15n * 10n ** 17n + wobble : 2n * 10n ** 17n).toString(16)
+      // 5 ETH on Ethereum, enough for a send above $10,000 at the mock price.
+      return '0x' + (chainId === 1 ? 5n * 10n ** 18n + wobble : 2n * 10n ** 17n).toString(16)
     }
     case 'eth_call': {
       const to = String(call.params[0].to).toLowerCase()
@@ -448,7 +456,7 @@ function makeWalletBackend() {
   const shot = async (name) => {
     await page.waitForTimeout(250)
     // Through the CSSOM: the app's CSP rightly refuses injected style tags.
-    const hide = (on) => document.querySelectorAll('.toasts').forEach((el) => (el.style.visibility = on ? 'hidden' : ''))
+    const hide = (on) => document.querySelectorAll('.toasts').forEach((el) => (el.style.display = on ? 'none' : ''))
     if (CLEAN) await page.evaluate(hide, true)
     if (SCALE === 1) await page.screenshot({ path: path.join(OUT, `${name}.png`) })
     else {
@@ -512,7 +520,8 @@ function makeWalletBackend() {
   const link = await app.evaluate(({ clipboard }) => clipboard.readText())
   // localhost, not 127.0.0.1: some wallets only inject into localhost pages.
   assert.match(link, /^http:\/\/localhost:\d+\/open\?t=/)
-  const browser = await pw.chromium.launch()
+  // Playwright's own Chromium if it is installed, otherwise the system Chrome.
+  const browser = await pw.chromium.launch().catch(() => pw.chromium.launch({ channel: 'chrome' }))
   const context = await browser.newContext()
   const backend = makeWalletBackend()
   await context.exposeFunction('__walletRequest', backend.handler)
@@ -545,6 +554,9 @@ function makeWalletBackend() {
   await page.getByRole('checkbox').check()
   await shot('06-account')
   await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('heading', { name: 'You’re set' }).waitFor({ timeout: 20_000 })
+  await shot('06b-set')
+  await page.getByRole('button', { name: 'Open my portfolio' }).click()
   await page.getByRole('heading', { name: 'Overview' }).waitFor({ timeout: 20_000 })
   assert.equal(mocks.accounts.length, 1, 'the account exists on the server')
   assert.equal(mocks.accounts[0].address, userKey.address)
@@ -580,7 +592,7 @@ function makeWalletBackend() {
   if (process.env.E2E_DEBUG) console.log(JSON.stringify((await page.evaluate(() => window.goldfelty.portfolio.load('30d'))).data.history.map((h) => [h.at, h.total])))
   await page.locator('.chart svg path.chart-line').waitFor({ timeout: 10_000 })
   await page.locator('.chart svg').hover({ position: { x: 400, y: 100 } })
-  await page.locator('.chart-tip').waitFor()
+  await page.locator('.chart-readout').waitFor()
   await shot('07b-overview-chart')
   await page.mouse.move(5, 790)
 
@@ -611,10 +623,46 @@ function makeWalletBackend() {
   assert.equal(BigInt(fee.value), 125n * 10n ** 13n, '0.5% of 0.25 ETH')
   await page.getByRole('button', { name: 'Done' }).click()
 
+  step('a send over $10,000: 0.5% of the first $10,000 and 0.3% of the rest')
+  {
+    const ETH_USD = 3000
+    const amount = 4
+    const valueUsd = amount * ETH_USD
+    // The schedule as the Terms state it, worked out here rather than taken from the app.
+    const expectedUsd = Math.min(0.005 * Math.min(valueUsd, 10_000) + 0.003 * Math.max(0, valueUsd - 10_000), 150)
+    assert.equal(expectedUsd, 56)
+    const ppm = Math.floor((expectedUsd / valueUsd) * 1_000_000)
+    const label = `${Number((ppm / 10_000).toFixed(2))}%`
+    await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+    await page.locator('#send-asset').selectOption('ETH')
+    await page.locator('.route', { hasText: 'on Ethereum' }).click()
+    await page.locator('#send-to').fill(RECIPIENT)
+    await page.locator('#send-amount').fill(String(amount))
+    await page.getByRole('button', { name: 'Review' }).click()
+    await page.getByText(`Goldfelty fee (${label})`).waitFor({ timeout: 15_000 })
+    await page.getByText(`so this send works out at ${label}`, { exact: false }).waitFor()
+    await shot('09b-send-review-tiered')
+    await page.getByRole('button', { name: /Send with Rabby Wallet/ }).click()
+    await page.getByRole('heading', { name: 'Sent' }).waitFor({ timeout: 20_000 })
+    assert.equal(backend.state.sent.length, 4, 'another transfer and its fee')
+    const [big, bigFee] = backend.state.sent.slice(2)
+    const wei = BigInt(amount) * 10n ** 18n
+    assert.equal(BigInt(big.value), wei)
+    assert.equal(bigFee.to, FEE_ADDRESS)
+    assert.equal(BigInt(bigFee.value), (wei * BigInt(ppm)) / 1_000_000n, '$56 of ETH, at the effective rate')
+    // In token units, within the rate's rounding: $56 at $3,000 is 0.018666… ETH.
+    const exact = (BigInt(expectedUsd) * 10n ** 18n) / BigInt(ETH_USD)
+    const short = exact - BigInt(bigFee.value)
+    assert.ok(short >= 0n && short <= wei / 1_000_000n, `fee ${bigFee.value} vs ${exact}`)
+    await page.getByRole('button', { name: 'Done' }).click()
+  }
+
   step('receive, wallet, activity, settings')
   await page.getByRole('button', { name: 'Receive', exact: true }).first().click()
   await page.locator('#recv-asset').waitFor()
   await page.locator('.route').first().click()
+  // A wallet on several networks asks which one the sender will use.
+  if ((await page.locator('#recv-network option').count()) > 1) await page.locator('#recv-network').selectOption({ label: 'Ethereum' })
   await page.getByRole('button', { name: /Copy address/ }).waitFor()
   await shot('10-receive')
   await page.locator('.sidebar .wallets button').first().click()
@@ -631,6 +679,58 @@ function makeWalletBackend() {
   await page.locator('.content').evaluate((el) => el.scrollTo(0, el.scrollHeight))
   await shot('13c-settings-end')
 
+  step('price alerts: add one, see it listed')
+  const settingsIndex = page.locator('.settings-index')
+  await settingsIndex.getByRole('button', { name: 'Price alerts' }).click()
+  const alerts = page.locator('#settings-alerts')
+  await alerts.getByText('No alerts yet').waitFor()
+  await alerts.getByLabel('Asset').selectOption('ETH')
+  await alerts.getByRole('radio', { name: 'Above' }).click()
+  await alerts.getByLabel('Price').fill('4000')
+  await alerts.getByRole('button', { name: 'Add', exact: true }).click()
+  await alerts.locator('.row-label', { hasText: /^ETH above \$4,000/ }).waitFor({ timeout: 10_000 })
+  await alerts.getByText('Waiting').waitFor()
+  assert.equal(await alerts.getByText('No alerts yet').count(), 0)
+  const stored = await page.evaluate(() => window.goldfelty.alerts.list())
+  assert.equal(stored.ok, true)
+  assert.deepEqual(
+    stored.data.map((a) => [a.symbol, a.direction, a.price]),
+    [['ETH', 'above', 4000]]
+  )
+  await shot('13k-price-alert')
+
+  step('networks: search, then scan')
+  await settingsIndex.getByRole('button', { name: 'Networks' }).click()
+  const networks = page.locator('#settings-networks')
+  const networkRow = (name) => networks.locator('.row', { has: page.locator('.row-label', { hasText: new RegExp(`^${name}$`) }) })
+  const search = networks.getByLabel('Search networks')
+  await search.fill('8453')
+  await networkRow('Base').waitFor()
+  assert.equal(await networkRow('Ethereum').count(), 0, 'only the chain with that id')
+  await search.fill('bnb')
+  await networkRow('BNB Smart Chain').waitFor()
+  assert.equal(await networks.getByRole('switch', { name: 'BNB Smart Chain' }).getAttribute('aria-checked'), 'false')
+  await search.fill('no such chain')
+  await networks.getByText('No networks match.').waitFor()
+  await shot('13l-networks-search-empty')
+  await search.fill('')
+  await networkRow('Ethereum').waitFor()
+  assert.equal(await networkRow('BNB Smart Chain').count(), 0, 'networks that are off are listed only on request')
+  // BNB Smart Chain is off; point it at the mock, where every wallet has a balance.
+  assert.equal((await page.evaluate((url) => window.goldfelty.settings.update({ customRpc: { 56: url } }), rpcFor(56))).ok, true)
+  const onCount = async () => Number(/\((\d+) of/.exec(await networks.locator('.group-title').textContent())[1])
+  const onBefore = await onCount()
+  await networks.getByRole('button', { name: 'Scan now' }).click()
+  await networks.getByText(/^Turned on .*BNB Smart Chain/).waitFor({ timeout: 120_000 })
+  assert.equal(await onCount(), onBefore + 1)
+  assert.equal(await networks.getByRole('switch', { name: 'BNB Smart Chain' }).getAttribute('aria-checked'), 'true')
+  await networks.getByText(/^Turned on/).scrollIntoViewIfNeeded()
+  await shot('13m-networks-scan')
+  // Off again, so the rest of the run sees the same portfolio.
+  await networks.getByRole('switch', { name: 'BNB Smart Chain' }).click()
+  for (let i = 0; i < 50 && (await onCount()) !== onBefore; i++) await page.waitForTimeout(100)
+  assert.equal(await onCount(), onBefore)
+
   step('track an Exodus wallet, which can’t connect')
   const exodusAddress = Wallet.createRandom().address
   await page.locator('.source-heading').getByRole('button', { name: 'Connect a wallet' }).click()
@@ -642,6 +742,8 @@ function makeWalletBackend() {
   await page.locator('.sidebar .wallets').getByText('Exodus').waitFor({ timeout: 10_000 })
   await page.locator('.sidebar .wallets button', { hasText: 'Exodus' }).click()
   await page.getByText(/send and receive with Exodus/).waitFor()
+  // Settings was scrolled down to Networks; the wallet's page still opens at its top.
+  assert.equal(await page.locator('.content').evaluate((el) => el.scrollTop), 0, 'a new page starts at the top')
   await shot('13e-exodus-wallet')
   assert.ok((await page.locator('.wallet-head .mono').textContent()).includes(exodusAddress), 'stored checksummed')
 
@@ -665,6 +767,44 @@ function makeWalletBackend() {
   await page.locator('.content').evaluate((el) => el.scrollTo(0, 0))
   await page.mouse.move(5, 790)
   await shot('site-overview-light')
+
+  step('hide small balances')
+  const holdingRow = (symbol) => page.locator('table.holdings > tbody > tr', { has: page.locator('.holding-name strong', { hasText: new RegExp(`^${symbol}$`) }) })
+  // 0.4 POL at $0.40: worth less than $1.
+  await holdingRow('POL').waitFor()
+  await page.getByRole('button', { name: 'Hide small balances' }).click()
+  await page.getByRole('button', { name: 'Show 1 small balance' }).waitFor()
+  assert.equal(await holdingRow('POL').count(), 0, 'the tiny balance is gone')
+  assert.equal(await holdingRow('ETH').count(), 1, 'the rest stay')
+  assert.equal((await page.evaluate(() => window.goldfelty.settings.get())).data.hideSmallBalances, true, 'and it is remembered')
+  await shot('13f2-overview-small-hidden')
+  await page.getByRole('button', { name: 'Show 1 small balance' }).click()
+  await holdingRow('POL').waitFor()
+
+  step('export holdings as CSV')
+  const exportDir = fs.mkdtempSync(path.join(os.tmpdir(), 'goldfelty-e2e-csv-'))
+  // No native save dialog in a test: answer it with a path here.
+  const saveTo = (file) =>
+    app.evaluate(({ dialog }, target) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: target })
+    }, file)
+  const readCsv = async (file) => {
+    for (let i = 0; i < 50 && !fs.existsSync(file); i++) await page.waitForTimeout(100)
+    return fs.readFileSync(file, 'utf8').trim().split(/\r?\n/)
+  }
+  {
+    const holdingsCsv = path.join(exportDir, 'holdings.csv')
+    await saveTo(holdingsCsv)
+    await page.getByRole('button', { name: 'Export CSV' }).click()
+    const lines = await readCsv(holdingsCsv)
+    assert.equal(lines[0], 'Asset,Network,Wallet,Address,Amount,Price (USD),Value (USD)')
+    assert.ok(lines.length > 5, `a row per balance, got ${lines.length - 1}`)
+    const eth = lines.find((l) => l.startsWith('ETH,Ethereum,Rabby Wallet,'))
+    assert.ok(eth, 'Rabby’s ETH on Ethereum is a row')
+    assert.ok(eth.toLowerCase().includes(userKey.address.toLowerCase()))
+    assert.equal(eth.split(',')[5], '3000.000000')
+    for (const start of ['USDC,Ethereum,', 'BTC,Bitcoin,', 'SOL,Solana,']) assert.ok(lines.some((l) => l.startsWith(start)), start)
+  }
 
   step('send SOL: the fee is a second instruction in the same transaction')
   await page.getByRole('button', { name: 'Send', exact: true }).first().click()
@@ -714,6 +854,20 @@ function makeWalletBackend() {
   await page.getByText('Sent BTC').first().waitFor()
   await shot('13j-activity-multichain')
 
+  step('export activity as CSV')
+  {
+    const activityCsv = path.join(exportDir, 'activity.csv')
+    await saveTo(activityCsv)
+    await page.getByRole('button', { name: 'Export CSV' }).click()
+    const lines = await readCsv(activityCsv)
+    assert.equal(lines[0], 'Date (UTC),Type,Asset,Amount,Value then (USD),Network,From wallet,Counterparty,Status,Transaction,Link')
+    const rows = lines.slice(1)
+    assert.equal(rows.filter((l) => /^[^,]+,Sent,/.test(l)).length, 4, 'ETH twice, SOL and BTC')
+    assert.equal(rows.filter((l) => /^[^,]+,Goldfelty fee,/.test(l)).length, 4)
+    assert.ok(rows.some((l) => l.includes(',Sent,BTC,0.02,')))
+    fs.rmSync(exportDir, { recursive: true, force: true })
+  }
+
   step('dark appearance')
   await page.evaluate(() => window.goldfelty.settings.update({ theme: 'dark' }))
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
@@ -741,6 +895,31 @@ function makeWalletBackend() {
   await page.getByRole('button', { name: 'Connect a wallet' }).first().click()
   await page.getByText(/Found in your browser/).first().waitFor({ timeout: 10_000 })
   await shot('17-connect-dark')
+
+  step('Ledger and Trezor are offered, and say what to do with nothing plugged in')
+  for (const [name, model] of [
+    ['Ledger', 'Nano S Plus'],
+    ['Trezor', 'Safe 5']
+  ]) {
+    await page.getByRole('button', { name: new RegExp(`^${name}\\s.*${model}`) }).click()
+    await page.getByRole('heading', { name: `Connect a ${name}` }).waitFor()
+    await page.getByRole('button', { name: 'Find my accounts' }).click()
+    const problem = page.locator('.cx-error[role="alert"]')
+    const accounts = page.locator('.hardware-steps .pick-row')
+    await problem.or(accounts.first()).waitFor({ timeout: 60_000 })
+    if (await problem.count()) {
+      const text = (await problem.textContent()).trim()
+      assert.ok(text.includes(name), `${name}: ${text}`)
+      assert.ok(!/undefined|\[object|Error:/.test(text), `${name}: ${text}`)
+      await page.getByRole('button', { name: 'Try again' }).waitFor()
+    } else {
+      // A device happened to be plugged in: its accounts carry the app's names.
+      assert.match(await accounts.first().textContent(), /Ledger Live account 1|Legacy account 1|Account 1/)
+    }
+    await shot(`17${name === 'Ledger' ? 'b' : 'c'}-connect-${name.toLowerCase()}`)
+    await page.getByRole('button', { name: 'Back' }).click()
+    await page.getByRole('heading', { name: 'Connect a wallet' }).waitFor()
+  }
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.goldfelty.settings.update({ theme: 'light' }))
   await page.getByRole('button', { name: 'Overview', exact: true }).click()

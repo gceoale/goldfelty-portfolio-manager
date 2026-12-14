@@ -1,4 +1,4 @@
-import { useEffect, type JSX } from 'react'
+import { useEffect, useRef, type JSX } from 'react'
 import { useApp } from './state/app.tsx'
 import { Sidebar, NAV_PAGES } from './components/Sidebar.tsx'
 import { ConnectSheet, TrezorPin } from './components/ConnectSheet.tsx'
@@ -15,6 +15,14 @@ import { Lock } from './views/Lock.tsx'
 
 export function App(): JSX.Element {
   const { status, settings, page, go, connectOpen, toasts, dismiss } = useApp()
+  const content = useRef<HTMLElement | null>(null)
+
+  // The content pane outlives page changes, so without this a page opened from
+  // a scrolled one starts partway down.
+  const pageKey = page.name === 'wallet' ? `wallet:${page.id}` : page.name
+  useEffect(() => {
+    content.current?.scrollTo(0, 0)
+  }, [pageKey])
 
   useEffect(() => {
     if (status?.platform) document.documentElement.dataset.platform = status.platform
@@ -55,7 +63,7 @@ export function App(): JSX.Element {
     body = (
       <div className="shell">
         <Sidebar />
-        <main className="content">
+        <main className="content" ref={content}>
           {page.name === 'overview' ? <Overview /> : null}
           {page.name === 'activity' ? <Activity /> : null}
           {page.name === 'send' ? <Send key={page.symbol ?? ''} symbol={page.symbol} /> : null}
