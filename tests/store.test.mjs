@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs'
+import { writeFileAtomic } from '../src/main/atomicFile.ts'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -184,4 +185,76 @@ test('prefs hold no settings that change where the app connects', (t) => {
   const raw = JSON.parse(readFileSync(join(dir, 'prefs.json'), 'utf8'))
   // autoUpdate is only on or off; updates always come from GitHub, whatever it says.
   assert.deepEqual(Object.keys(raw).sort(), ['autoUpdate', 'failedUnlocks', 'greetingName', 'onboarded', 'schemaVersion', 'theme', 'unlockRetryAt', 'upgradeNotice'])
+})
+
+test('the store is written whole, readable only by this user', { skip: process.platform === 'win32' }, (t) => {
+  const dir = tempDir(t)
+  // A temporary file left behind with loose modes must not pass them on.
+  writeFileSync(join(dir, 'state.enc.tmp'), 'stale', { mode: 0o644 })
+  const store = new Store(dir)
+  store.open(randomBytes(32))
+  store.addWallet(wallet())
+  store.close()
+  assert.equal(statSync(join(dir, 'state.enc')).mode & 0o777, 0o600)
+  assert.equal(existsSync(join(dir, 'state.enc.tmp')), false)
+
+  const file = join(dir, 'other.json')
+  writeFileAtomic(file, 'one')
+  writeFileAtomic(file, Buffer.from('two'))
+  assert.equal(readFileSync(file, 'utf8'), 'two')
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+})
+
+test('a damaged store falls back to the last copy that opened, and keeps the damaged one', (t) => {
+  const dir = tempDir(t)
+  const key = randomBytes(32)
+  const store = new Store(dir)
+  store.open(key)
+  store.addWallet(wallet())
+  store.close()
+  // The next unlock keeps a known-good copy.
+  new Store(dir).open(key)
+  assert.ok(existsSync(join(dir, 'state.enc.bak')))
+
+  // Cut short, as a disk fault might leave it.
+  const good = readFileSync(join(dir, 'state.enc'), 'utf8')
+  writeFileSync(join(dir, 'state.enc'), good.slice(0, 40))
+
+  // A wrong key still opens nothing, and moves nothing.
+  assert.throws(() => new Store(dir).open(randomBytes(32)), CorruptDataError)
+  assert.equal(existsSync(join(dir, 'state.enc.damaged')), false)
+
+  const recovered = new Store(dir)
+  recovered.open(key)
+  assert.equal(recovered.wallets[0].address, ADDRESS)
+  assert.equal(readFileSync(join(dir, 'state.enc.damaged'), 'utf8'), good.slice(0, 40))
+  assert.equal(readFileSync(join(dir, 'state.enc'), 'utf8'), good)
+})
+
+test('a damaged store with no good copy is refused, not replaced', (t) => {
+  const dir = tempDir(t)
+  const key = randomBytes(32)
+  const store = new Store(dir)
+  store.open(key)
+  store.close()
+  writeFileSync(join(dir, 'state.enc'), 'not json')
+  assert.throws(() => new Store(dir).open(key), CorruptDataError)
+  assert.equal(readFileSync(join(dir, 'state.enc'), 'utf8'), 'not json')
+})
+
+test('reset also clears the last good copy', (t) => {
+  const dir = tempDir(t)
+  const key = randomBytes(32)
+  const first = new Store(dir)
+  first.open(key)
+  first.addWallet(wallet())
+  first.close()
+  const second = new Store(dir)
+  second.open(key)
+  second.reset()
+  second.close()
+  writeFileSync(join(dir, 'state.enc'), 'damaged')
+  const third = new Store(dir)
+  third.open(key)
+  assert.equal(third.wallets.length, 0)
 })

@@ -112,7 +112,7 @@ const api = {
   },
   hardware: {
     /** Five addresses from a plugged-in Ledger or Trezor, starting at `start`. */
-    accounts: (device: 'ledger' | 'trezor', start: number) => call<Array<{ address: string; path: string }>>('hardware:accounts', device, start),
+    accounts: (device: 'ledger' | 'trezor', start: number) => call<Array<{ address: string; path: string; label?: string }>>('hardware:accounts', device, start),
     connect: (device: 'ledger' | 'trezor', accounts: Array<{ address: string; path: string }>) =>
       call<{ connection: WalletConnection; wallets: Wallet[] }>('hardware:connect', device, accounts),
     /** Positions pressed on the scrambled keypad, or null to cancel. */

@@ -117,7 +117,7 @@ export class ConnectionManager {
   async hardwareAccounts(device: HardwareDevice, start: number, count: number): Promise<HardwareAccount[]> {
     const list = await this.hardware[device].accounts(start, count)
     this.plugged[device] = true
-    return list.map((a) => ({ address: getAddress(a.address), path: a.path }))
+    return list.map((a) => ({ address: getAddress(a.address), path: a.path, label: a.label }))
   }
 
   /** Connect the chosen accounts of a device. Accounts added later join the same connection. */

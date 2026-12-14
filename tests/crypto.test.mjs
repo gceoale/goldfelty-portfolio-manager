@@ -9,6 +9,9 @@ import {
   scorePassword,
   WrongPasswordError,
   CorruptVaultError,
+  CorruptDataError,
+  seal,
+  unseal,
   KDF_PARAMS
 } from '../src/main/crypto.ts'
 
@@ -70,4 +73,27 @@ test('scores passwords against the onboarding bar', () => {
 test('ships production KDF parameters that are actually expensive', () => {
   assert.ok(KDF_PARAMS.N >= 1 << 16, 'scrypt N must stay high enough to matter')
   assert.equal(KDF_PARAMS.keyLength, 32)
+})
+
+test('refuses a GCM tag cut short, or an IV of the wrong length', async () => {
+  const { blob, kdf } = await blobFor('correct horse', 'secret')
+  const key = await deriveKeyFor('correct horse', kdf)
+  assert.equal(decryptWithKey(key, blob), 'secret')
+  const shortTag = { ...blob, authTag: Buffer.from(blob.authTag, 'base64').subarray(0, 4).toString('base64') }
+  assert.throws(() => decryptWithKey(key, shortTag), CorruptVaultError)
+  assert.throws(() => decryptWithKey(key, { ...blob, iv: Buffer.alloc(16).toString('base64') }), CorruptVaultError)
+  assert.throws(() => decryptWithKey(key, { ...blob, iv: undefined }), CorruptVaultError)
+
+  const dataKey = Buffer.alloc(32, 7)
+  const sealed = seal(dataKey, 'holdings')
+  assert.equal(unseal(dataKey, sealed), 'holdings')
+  const cut = { ...sealed, authTag: Buffer.from(sealed.authTag, 'base64').subarray(0, 8).toString('base64') }
+  assert.throws(() => unseal(dataKey, cut), CorruptDataError)
+  assert.throws(() => unseal(dataKey, { ...sealed, ciphertext: 5 }), CorruptDataError)
+})
+
+test('every seal uses a fresh IV', () => {
+  const key = Buffer.alloc(32, 1)
+  const ivs = new Set(Array.from({ length: 200 }, () => seal(key, 'same').iv))
+  assert.equal(ivs.size, 200)
 })

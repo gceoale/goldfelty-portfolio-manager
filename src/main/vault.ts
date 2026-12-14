@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync, existsSync, renameSync, chmodSync, mkdirSync, copyFileSync } from 'node:fs'
+import { readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
+import { writeFileAtomic } from './atomicFile.ts'
 import {
   deriveKey,
   deriveKeyFor,
@@ -9,6 +10,7 @@ import {
   newSalt,
   wipe,
   scorePassword,
+  CorruptVaultError,
   MIN_PASSWORD_SCORE,
   KDF_PARAMS,
   type EncryptedBlob,
@@ -88,19 +90,22 @@ export class Vault {
   }
 
   private read(): EncryptedBlob {
-    return JSON.parse(readFileSync(this.path, 'utf8')) as EncryptedBlob
+    let blob: unknown
+    try {
+      blob = JSON.parse(readFileSync(this.path, 'utf8'))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code) throw error
+      // Not JSON: a damaged file, not a wrong password.
+      throw new CorruptVaultError()
+    }
+    if (blob === null || typeof blob !== 'object' || Array.isArray(blob)) throw new CorruptVaultError()
+    return blob as EncryptedBlob
   }
 
   private write(blob: EncryptedBlob): void {
-    // Temp file and rename, so a crash mid-write cannot leave a half vault.
-    const tmp = `${this.path}.tmp`
-    writeFileSync(tmp, JSON.stringify(blob, null, 2), { mode: 0o600 })
-    renameSync(tmp, this.path)
-    try {
-      chmodSync(this.path, 0o600)
-    } catch {
-      // No POSIX modes on Windows; the user data folder's ACLs cover it.
-    }
+    // Temp file, flushed, then renamed: a crash mid-write cannot leave a half
+    // vault, and losing the vault would lose the key to everything else.
+    writeFileAtomic(this.path, JSON.stringify(blob, null, 2))
   }
 
   private async seal(password: string, payload: PayloadV2): Promise<void> {
@@ -141,7 +146,8 @@ export class Vault {
     }
 
     // A version 1 vault. Keep the original exactly as it was, then replace it.
-    if (!existsSync(this.backupPath)) copyFileSync(this.path, this.backupPath)
+    // Byte for byte, readable only by this user like the vault itself.
+    if (!existsSync(this.backupPath)) writeFileAtomic(this.backupPath, readFileSync(this.path))
     const dataKey = randomBytes(32)
     await this.seal(password, {
       version: 2,

@@ -120,7 +120,8 @@ export function applySettingsPatch(current: Settings, patch: unknown): Settings 
 
 /** Bring settings read from disk back inside the rules, field by field. */
 export function normaliseSettings(raw: unknown): Settings {
-  const base = { ...DEFAULT_SETTINGS }
+  // Fresh copies, so nothing done to the result can reach the defaults.
+  const base: Settings = { ...DEFAULT_SETTINGS, customRpc: { ...DEFAULT_SETTINGS.customRpc }, enabledChains: [...DEFAULT_SETTINGS.enabledChains] }
   if (!raw || typeof raw !== 'object') return base
   const r = raw as Record<string, unknown>
   let result = base

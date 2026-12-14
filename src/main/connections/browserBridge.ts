@@ -27,10 +27,12 @@ export function familyOfKey(key: string): ChainFamily {
  * side by side, with no relay service and no SDK in between.
  *
  * Security:
- * - Bound to 127.0.0.1 only. Never a reachable interface. The page is opened
+ * - Bound to loopback only. Never a reachable interface. The page is opened
  *   as http://localhost:<port>, though: Zerion, Taho and Gate Wallet only
  *   inject into localhost pages, not 127.0.0.1 ones (found by loading the real
- *   extensions; see scripts/wallet-probe.mjs).
+ *   extensions; see scripts/wallet-probe.mjs). Browsers try ::1 first for
+ *   localhost, so the same port is held on [::1] too: otherwise another
+ *   program could listen there and be handed the one-time link.
  * - The app opens a one-time link (/open?t=...). Opening it swaps the ticket
  *   for a random session secret in an HttpOnly, SameSite=Strict cookie and
  *   redirects to a clean URL. Browser history therefore only ever holds a
@@ -145,8 +147,32 @@ export interface WantedWallet {
   homepage: string | null
 }
 
+/** Listen on `host:port`, or fail with the listen error (EADDRINUSE and the like). */
+function listen(server: Server, port: number, host: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const failed = (error: Error): void => reject(error)
+    server.once('error', failed)
+    server.listen(port, host, () => {
+      server.off('error', failed)
+      resolve()
+    })
+  })
+}
+
+function close(server: Server): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (!server.listening) return resolve()
+    server.close(() => {
+      server.closeAllConnections?.()
+      resolve()
+    })
+  })
+}
+
 export class BrowserBridge {
   private server: Server | null = null
+  /** Every socket the bridge holds: 127.0.0.1, and [::1] on the same port where the system has it. */
+  private servers: Server[] = []
   /** Session secret, held by the browser only as an HttpOnly cookie. */
   private secret = ''
   private readonly tickets = new Map<string, number>()
@@ -212,19 +238,51 @@ export class BrowserBridge {
     if (this.server) return
     this.secret = randomBytes(32).toString('base64url')
     this.tickets.clear()
-    const server = createServer((req, res) => void this.handle(req, res))
-    await new Promise<void>((resolve, reject) => {
-      server.once('error', reject)
-      // Loopback only. 0.0.0.0 would put a signing bridge on the local network.
-      server.listen(0, '127.0.0.1', () => resolve())
-    })
-    // A slow or idle client must not hold sockets forever.
-    server.headersTimeout = 10_000
-    server.requestTimeout = POLL_MS + 10_000
-    server.maxHeadersCount = 50
-    const address = server.address()
-    this.port = typeof address === 'object' && address ? address.port : 0
-    this.server = server
+    const make = (): Server => {
+      const server = createServer((req, res) => {
+        this.handle(req, res).catch(() => {
+          // Never leave a request hanging or a rejection unhandled.
+          if (!res.headersSent) {
+            res.writeHead(500, { 'content-type': 'application/json', ...SECURITY_HEADERS })
+            res.end(JSON.stringify({ error: 'Internal error' }))
+          } else {
+            res.destroy()
+          }
+        })
+      })
+      // A slow or idle client must not hold sockets forever.
+      server.headersTimeout = 10_000
+      server.requestTimeout = POLL_MS + 10_000
+      server.maxHeadersCount = 50
+      return server
+    }
+
+    // Loopback only. 0.0.0.0 would put a signing bridge on the local network.
+    // The page is opened at localhost, which browsers try on ::1 before
+    // 127.0.0.1, so the same port is taken on ::1 as well. If something else
+    // already holds ::1 on the port we were given, pick another port.
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const v4 = make()
+      await listen(v4, 0, '127.0.0.1')
+      const address = v4.address()
+      const port = typeof address === 'object' && address ? address.port : 0
+      const v6 = make()
+      try {
+        await listen(v6, port, '::1')
+        this.servers = [v4, v6]
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EADDRINUSE') {
+          await close(v4)
+          continue
+        }
+        // No IPv6 loopback on this system, so there is nothing on ::1 to take over.
+        this.servers = [v4]
+      }
+      this.port = port
+      this.server = v4
+      break
+    }
+    if (!this.server) throw new Error('Goldfelty couldn’t find a free port for the wallet connector.')
     this.sweeper = setInterval(() => this.sweep(), 5_000)
     this.sweeper.unref?.()
   }
@@ -243,10 +301,10 @@ export class BrowserBridge {
     this.secret = ''
     this.wanted = null
     if (this.server) {
-      const server = this.server
+      const servers = this.servers
       this.server = null
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-      server.closeAllConnections?.()
+      this.servers = []
+      await Promise.all(servers.map(close))
     }
     this.changed()
   }
@@ -540,7 +598,9 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
   if (chunks.length === 0) return {}
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    // `null`, a number or an array is valid JSON but not a request.
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
   } catch {
     return {}
   }
