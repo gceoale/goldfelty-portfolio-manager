@@ -193,7 +193,10 @@ test('reconnects with backoff when Frame restarts, and notices what changed mean
   assert.ok(events.some((e) => e.type === 'connected'))
   assert.ok(events.some((e) => e.type === 'chainChanged' && e.data === 137))
 
-  // Events flow again on the new socket.
+  // Events flow again on the new socket. One round trip first: replies come
+  // back in order, so the renewed subscriptions and the re-read of the
+  // accounts have been handled before the change is pushed.
+  await frame.request('eth_chainId')
   fake.push('accountsChanged', [OTHER])
   await until(() => frame.accounts[0] === OTHER)
 })
