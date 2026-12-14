@@ -1,7 +1,8 @@
-import { jsonRpc, postJson } from '../backends/http.ts'
-import { planBitcoin, finishBitcoin, broadcastBitcoin, bitcoinStatus, BitcoinError } from './bitcoin.ts'
+import { jsonRpc } from '../backends/http.ts'
+import { readTrc20Balance } from '../backends/balances.ts'
+import { planBitcoin, finishBitcoin, broadcastBitcoin, bitcoinStatus, BitcoinError, type PlanLimits } from './bitcoin.ts'
 import { planSolana, finishSolana, broadcastSolana, solanaStatus } from './solana.ts'
-import { buildTron, finishTron, broadcastTron, estimateTronFee, tronStatus } from './tron.ts'
+import { buildTron, finishTron, broadcastTron, quoteTron, tronAccount, tronStatus } from './tron.ts'
 import type { FeePlan } from '../fees.ts'
 import type { Chain, Settings, TokenDef, Wallet } from '../../shared/types.ts'
 
@@ -34,13 +35,38 @@ export interface OtherQuote {
   warnings: string[]
 }
 
+/**
+ * The UTXO network fee each reviewed transfer was quoted at. Sending reuses
+ * that fee rate and refuses a plan that would cost more than was shown, so a
+ * fee spike between review and approval can't raise what the user pays.
+ */
+const QUOTE_TTL_MS = 30 * 60_000
+const reviewed = new Map<string, { feeRate: number; networkFee: bigint; at: number }>()
+
+const reviewKey = (chain: Chain, wallet: Wallet, token: TokenDef, to: string, units: bigint, fee: FeePlan | null): string =>
+  // The fee's size can only go down between review and send (limitToShown), so only its presence counts.
+  [chain.id, wallet.address, token.key, to, units.toString(), fee ? fee.recipient : '-'].join('|')
+
+/** For tests. */
+export function forgetReviewedFees(): void {
+  reviewed.clear()
+}
+
+function reviewedLimits(key: string, now = Date.now()): PlanLimits {
+  for (const [k, v] of reviewed) if (now - v.at > QUOTE_TTL_MS) reviewed.delete(k)
+  const hit = reviewed.get(key)
+  return hit ? { feeRate: hit.feeRate, maxNetworkFee: hit.networkFee } : {}
+}
+
 export async function quoteOther(chain: Chain, settings: Settings, wallet: Wallet, token: TokenDef, to: string, units: bigint, fee: FeePlan | null): Promise<OtherQuote> {
   const warnings: string[] = []
   try {
     switch (chain.family) {
       case 'utxo': {
         const plan = await planBitcoin(chain, settings, wallet, to, units, fee)
-        return { networkFee: plan.networkFee, fee, warnings }
+        reviewed.set(reviewKey(chain, wallet, token, to, units, fee), { feeRate: plan.feeRate, networkFee: plan.networkFee, at: Date.now() })
+        if (plan.networkFee * 10n > units) warnings.push(`The network fee is more than a tenth of what you’re sending.`)
+        return { networkFee: plan.networkFee, fee: plan.feeIncluded ? fee : null, warnings }
       }
       case 'solana': {
         const plan = await planSolana(chain, settings, wallet.address, to, token, units, fee)
@@ -51,13 +77,18 @@ export async function quoteOther(chain: Chain, settings: Settings, wallet: Walle
         return { networkFee: plan.networkFee, fee: charged, warnings: [...plan.warnings, ...warnings] }
       }
       case 'tron': {
-        const one = await estimateTronFee(chain, settings, wallet.address, to, token, units)
-        // The fee is its own transaction, with its own network cost.
-        const networkFee = fee ? one * 2n : one
-        const account = await postJson<{ balance?: number }>(chain.id, settings, '/wallet/getaccount', { address: wallet.address, visible: true })
+        const one = await quoteTron(chain, settings, wallet.address, to, token, units)
+        warnings.push(...one.warnings)
+        // The fee is its own transaction, with its own network cost (the fee address is always active).
+        const networkFee = fee ? one.networkFee + (token.address === null ? 350_000n : one.networkFee) : one.networkFee
+        const account = await tronAccount(chain, settings, wallet.address)
         const needed = networkFee + (token.address === null ? units + (fee?.units ?? 0n) : 0n)
-        if (BigInt(account.balance ?? 0) < needed) {
+        if (account.balance < needed) {
           warnings.push(`${wallet.label} may not have enough TRX for this and the network fee. Tron charges less if you have staked energy or bandwidth.`)
+        }
+        if (token.address !== null) {
+          const held = await readTrc20Balance(chain, settings, wallet.address, token.address)
+          if (held < units + (fee?.units ?? 0n)) warnings.push(`${wallet.label} doesn’t hold enough ${token.symbol} for this and the fee.`)
         }
         return { networkFee, fee, warnings }
       }
@@ -93,10 +124,13 @@ export async function sendOther(
   const connectionId = wallet.connectionId!
   switch (chain.family) {
     case 'utxo': {
-      const plan = await planBitcoin(chain, settings, wallet, to, units, fee)
+      // The rate and network fee the user reviewed, when there was a review: never more than that.
+      const plan = await planBitcoin(chain, settings, wallet, to, units, fee, reviewedLimits(reviewKey(chain, wallet, token, to, units, fee)))
+      const charged = plan.feeIncluded ? fee : null
       const signed = await signer.signPsbt(connectionId, plan.psbtHex, plan.inputs, wallet.address)
       const hash = await broadcastBitcoin(chain, settings, finishBitcoin(chain, plan, signed))
-      return { hash, fee: fee ? { plan: fee, status: 'sent', hash, sameTransaction: true } : null }
+      reviewed.delete(reviewKey(chain, wallet, token, to, units, fee))
+      return { hash, fee: charged ? { plan: charged, status: 'sent', hash, sameTransaction: true } : null }
     }
     case 'solana': {
       const plan = await planSolana(chain, settings, wallet.address, to, token, units, fee)

@@ -91,6 +91,14 @@ export function resetEndpointMemory(): void {
   lastGood.clear()
 }
 
+const testEndpoints = new Map<number, string[]>()
+
+/** For tests: more local endpoints after the custom one, so rotation can be tried without the public APIs. */
+export function setTestEndpoints(chainId: number, urls: string[] | null): void {
+  if (urls) testEndpoints.set(chainId, urls)
+  else testEndpoints.delete(chainId)
+}
+
 /** The endpoints for a chain, in the order to try them. */
 export function backendEndpoints(chainId: number, settings: Settings, now = Date.now()): string[] {
   const custom = settings.customRpc?.[chainId]
@@ -106,6 +114,7 @@ export function backendEndpoints(chainId: number, settings: Settings, now = Date
     for (const url of getChain(chainId).rpcUrls) add(url)
     for (const url of FALLBACKS[chainId] ?? []) add(url)
   }
+  for (const url of testEndpoints.get(chainId) ?? []) add(url)
   const good = lastGood.get(chainId)
   if (good && now - good.at < timing.lastGoodMs && list.includes(good.base)) {
     list.splice(list.indexOf(good.base), 1)

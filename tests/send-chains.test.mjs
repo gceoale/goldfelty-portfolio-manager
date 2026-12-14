@@ -11,13 +11,21 @@ import { ECPairFactory } from 'ecpair'
 import { ed25519 } from '@noble/curves/ed25519'
 import { sha256 } from '@noble/hashes/sha2'
 import { Wallet as EthWallet } from 'ethers'
-import { base58Encode, base58CheckEncode, tronToHex20 } from '../src/main/addresses.ts'
+import { base58Decode, base58Encode, base58CheckEncode, tronToHex20, UTXO_NETWORKS } from '../src/main/addresses.ts'
 import { CHAIN_BY_ID, TOKENS } from '../src/shared/chains.ts'
 import { DEFAULT_SETTINGS } from '../src/main/settings.ts'
 import { useOnlyCustomEndpointsForTests } from '../src/main/rpc.ts'
+import { setHttpTimingForTests } from '../src/main/backends/http.ts'
 import { planBitcoin, finishBitcoin, broadcastBitcoin } from '../src/main/send/bitcoin.ts'
-import { planSolana, finishSolana, broadcastSolana, associatedTokenAddress } from '../src/main/send/solana.ts'
-import { buildTron, finishTron, broadcastTron, decodeTronRaw, checkTronTx } from '../src/main/send/tron.ts'
+import { planSolana, finishSolana, broadcastSolana, associatedTokenAddress, rentFor } from '../src/main/send/solana.ts'
+import { buildTron, finishTron, broadcastTron, decodeTronRaw, checkTronTx, quoteTron, transferData, TRC20_FEE_LIMIT } from '../src/main/send/tron.ts'
+import { planXrp, formatXrp } from '../src/main/send/xrp.ts'
+import { quoteOther, sendOther, forgetReviewedFees } from '../src/main/send/other.ts'
+
+const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
+// Errors here are expected and quick; no need to wait out backoff.
+setHttpTimingForTests({ baseDelayMs: 5, maxWaitMs: 200 })
 
 const ECPair = ECPairFactory(ecc)
 const BTC = CHAIN_BY_ID.get(-1)
@@ -36,7 +44,16 @@ const state = {
   solTokenBalance: new Map(), // token account -> amount
   solSent: [],
   tronTamper: false,
-  tronBroadcast: []
+  tronFeeLimit: null, // when set, the API answers with this fee limit instead of the one asked for
+  tronInactive: new Set(),
+  tronBroadcast: [],
+  btcFees: { 1: 20.5, 3: 12.2, 6: 8 },
+  mints: new Map(), // mint -> { owner, decimals, extensions }
+  dogeUtxos: {}, // address -> [{ transaction_hash, index, value }]
+  dogeFee: 500,
+  dogeBroadcast: [],
+  xrpAccounts: new Map(), // address -> { Balance, OwnerCount, Flags, Sequence }
+  xrpFee: '12'
 }
 
 const server = createServer((req, res) => {
@@ -49,15 +66,45 @@ const server = createServer((req, res) => {
     }
     const url = req.url
     // Bitcoin (Esplora)
-    if (url.startsWith('/btc/fee-estimates')) return json({ 1: 20.5, 3: 12.2, 6: 8 })
-    let m = url.match(/^\/btc\/address\/([^/]+)\/utxo$/)
+    if (/^\/(btc|ltc)\/fee-estimates/.test(url)) return json(state.btcFees)
+    let m = url.match(/^\/(?:btc|ltc)\/address\/([^/]+)\/utxo$/)
     if (m) return json(state.utxos[decodeURIComponent(m[1])] ?? [])
-    m = url.match(/^\/btc\/tx\/([0-9a-f]{64})\/hex$/)
+    m = url.match(/^\/(?:btc|ltc)\/tx\/([0-9a-f]{64})\/hex$/)
     if (m) return res.end(state.rawTx[m[1]] ?? '')
-    if (url === '/btc/tx' && req.method === 'POST') {
+    if ((url === '/btc/tx' || url === '/ltc/tx') && req.method === 'POST') {
       const tx = bitcoin.Transaction.fromHex(body)
       state.btcBroadcast.push(tx)
       return res.end(tx.getId())
+    }
+    // Dogecoin (Blockchair)
+    if (url === '/doge/stats') return json({ data: { suggested_transaction_fee_per_byte_sat: state.dogeFee } })
+    m = url.match(/^\/doge\/dashboards\/address\/([^/?]+)\?limit=0,100$/)
+    if (m) {
+      const address = decodeURIComponent(m[1])
+      return json({ data: { [address]: { address: {}, utxo: state.dogeUtxos[address] ?? [] } } })
+    }
+    m = url.match(/^\/doge\/raw\/transaction\/([0-9a-f]{64})$/)
+    if (m) return json({ data: { [m[1]]: { raw_transaction: state.rawTx[m[1]] } } })
+    if (url === '/doge/push/transaction' && req.method === 'POST') {
+      const tx = bitcoin.Transaction.fromHex(new URLSearchParams(body).get('data'))
+      state.dogeBroadcast.push(tx)
+      return json({ data: { transaction_hash: tx.getId() } })
+    }
+    // XRP Ledger
+    if (url.startsWith('/xrp')) {
+      const call = JSON.parse(body)
+      const p = call.params[0]
+      switch (call.method) {
+        case 'server_state':
+          return json({ result: { state: { validated_ledger: { reserve_base: 1_000_000, reserve_inc: 200_000 } }, status: 'success' } })
+        case 'fee':
+          return json({ result: { drops: { base_fee: '10', open_ledger_fee: state.xrpFee, median_fee: '5000' }, status: 'success' } })
+        case 'account_info': {
+          const a = state.xrpAccounts.get(p.account)
+          if (!a) return json({ result: { error: 'actNotFound', ledger_current_index: 9_000, status: 'error' } })
+          return json({ result: { account_data: { Account: p.account, ...a }, ledger_current_index: 9_000, status: 'success' } })
+        }
+      }
     }
     // Solana
     if (url.startsWith('/sol')) {
@@ -65,6 +112,13 @@ const server = createServer((req, res) => {
       const reply = (result) => json({ jsonrpc: '2.0', id: call.id, result })
       switch (call.method) {
         case 'getAccountInfo': {
+          const mint = state.mints.get(call.params[0])
+          if (mint) {
+            return reply({
+              context: {},
+              value: { lamports: 1_461_600, owner: mint.owner, data: { parsed: { type: 'mint', info: { decimals: mint.decimals, extensions: mint.extensions } } } }
+            })
+          }
           const lamports = state.solAccounts.get(call.params[0])
           return reply({ context: {}, value: lamports === undefined ? null : { lamports } })
         }
@@ -92,14 +146,24 @@ const server = createServer((req, res) => {
     if (url === '/tron/wallet/triggersmartcontract') {
       const b = JSON.parse(body)
       const data = 'a9059cbb' + b.parameter
-      return json({ result: { result: true }, transaction: tronTx({ type: 31, owner: b.owner_address, to: b.contract_address, data, feeLimit: BigInt(b.fee_limit) }) })
+      const feeLimit = BigInt(state.tronFeeLimit ?? b.fee_limit)
+      return json({ result: { result: true }, transaction: tronTx({ type: 31, owner: b.owner_address, to: b.contract_address, data, feeLimit }) })
     }
     if (url === '/tron/wallet/broadcasttransaction') {
       const tx = JSON.parse(body)
       state.tronBroadcast.push(tx)
       return json({ result: true, txid: tx.txID })
     }
-    if (url === '/tron/wallet/getaccount') return json({ balance: 500_000_000 })
+    if (url === '/tron/wallet/getaccount') {
+      const { address } = JSON.parse(body)
+      return json(state.tronInactive.has(address) ? {} : { address, balance: 500_000_000 })
+    }
+    if (url === '/tron/wallet/triggerconstantcontract') {
+      const b = JSON.parse(body)
+      if (b.function_selector === 'balanceOf(address)') return json({ result: { result: true }, constant_result: [(1_000_000_000).toString(16).padStart(64, '0')] })
+      return json({ result: { result: true }, energy_used: 64_285, constant_result: [''] })
+    }
+    if (url === '/tron/wallet/getchainparameters') return json({ chainParameter: [{ key: 'getEnergyFee', value: 100 }] })
     if (url.startsWith('/prices')) {
       // Fixed USD prices, so the fee schedule has something to work from.
       const PRICES = { bitcoin: 100_000, tether: 1, 'usd-coin': 1, ethereum: 2_000, solana: 150, tron: 0.3 }
@@ -119,7 +183,7 @@ test.after(() => {
 const SETTINGS = {
   ...DEFAULT_SETTINGS,
   priceProviderUrl: `${origin}/prices`,
-  customRpc: { [-1]: `${origin}/btc`, [-501]: `${origin}/sol`, [-195]: `${origin}/tron` }
+  customRpc: { [-1]: `${origin}/btc`, [-2]: `${origin}/ltc`, [-3]: `${origin}/doge`, [-501]: `${origin}/sol`, [-195]: `${origin}/tron`, [-144]: `${origin}/xrp` }
 }
 // Only the local server, never the public APIs, which CI can reach.
 useOnlyCustomEndpointsForTests(true)
@@ -254,6 +318,7 @@ test('Solana: opening a new address needs the rent minimum', async () => {
 
 test('Solana USDC: opens the recipient’s token account; skips the fee rather than paying to open the owner’s', async () => {
   const usdc = token(-501, 'USDC')
+  state.mints.set(usdc.address, { owner: TOKEN_PROGRAM, decimals: 6 })
   const me = solKey()
   const friend = solKey().address
   const owner = solKey().address

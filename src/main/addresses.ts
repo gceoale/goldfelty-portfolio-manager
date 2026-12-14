@@ -26,7 +26,7 @@ export const UTXO_NETWORKS: Record<string, bitcoin.Network> = {
   },
   dogecoin: {
     messagePrefix: '\x19Dogecoin Signed Message:\n',
-    // Dogecoin has no segwit; the prefix is never matched.
+    // Dogecoin has no segwit. bitcoinjs needs a prefix here; isUtxoAddress refuses addresses that use it.
     bech32: 'doge',
     bip32: { public: 0x02facafd, private: 0x02fac398 },
     pubKeyHash: 0x1e,
@@ -105,6 +105,8 @@ export function base58CheckEncode(payload: Uint8Array, alphabet = B58_BITCOIN): 
 export function isUtxoAddress(address: string, chainKey: string): boolean {
   const network = UTXO_NETWORKS[chainKey]
   if (!network) return false
+  // Dogecoin has no segwit: a "doge1…" address would be unspendable, so it is never valid.
+  if (chainKey === 'dogecoin' && /^doge1/i.test(address)) return false
   try {
     bitcoin.address.toOutputScript(address, network)
     return true

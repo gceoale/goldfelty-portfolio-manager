@@ -1,15 +1,17 @@
 import { ed25519 } from '@noble/curves/ed25519'
 import { sha256 } from '@noble/hashes/sha2'
 import { jsonRpc } from '../backends/http.ts'
-import { base58Decode, base58Encode } from '../addresses.ts'
+import { base58Decode, base58Encode, SOLANA_TOKEN_2022_PROGRAM, SOLANA_TOKEN_PROGRAM } from '../addresses.ts'
 import type { Chain, Settings, TokenDef } from '../../shared/types.ts'
 
 /**
  * Solana transfers, built here byte by byte (legacy message format) so that
  * what the wallet signs can be compared exactly with what was asked for.
  *
- * SOL moves with a System Program transfer; SPL tokens (USDC, USDT) with
- * the Token Program's transferChecked, between associated token accounts.
+ * SOL moves with a System Program transfer; tokens (USDC, USDT) with
+ * transferChecked, between associated token accounts, under whichever
+ * program owns the mint: the SPL Token program or Token-2022. The decimals
+ * come from the mint itself, so the program refuses a wrongly scaled amount.
  * The Goldfelty fee is a second transfer instruction in the same
  * transaction: one approval, one signature, and it lands or fails with the
  * user's transfer.
@@ -24,7 +26,8 @@ export class SolanaError extends Error {
 }
 
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'
-const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+const TOKEN_PROGRAM = SOLANA_TOKEN_PROGRAM
+const TOKEN_2022_PROGRAM = SOLANA_TOKEN_2022_PROGRAM
 const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
 const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111'
 
@@ -32,6 +35,8 @@ const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111'
 export const RENT_EXEMPT_MIN = 890_880n
 /** Lamports to open a token account. */
 export const TOKEN_ACCOUNT_RENT = 2_039_280n
+/** Rent exemption: two years of 3,480 lamports per byte, on top of 128 bytes of account overhead. */
+export const rentFor = (bytes: number): bigint => BigInt(bytes + 128) * 3_480n * 2n
 const SIGNATURE_FEE = 5_000n
 /** Compute-unit ceilings, with headroom over what these instructions use. */
 const CU_NATIVE = 5_000
@@ -109,9 +114,69 @@ export function findProgramAddress(seeds: Uint8Array[], programId: string): stri
   throw new SolanaError('No program address found.')
 }
 
-/** The associated token account `owner` holds `mint` in. */
-export function associatedTokenAddress(owner: string, mint: string): string {
-  return findProgramAddress([key(owner), key(TOKEN_PROGRAM), key(mint)], ATA_PROGRAM)
+/** The associated token account `owner` holds `mint` in, under the mint's token program. */
+export function associatedTokenAddress(owner: string, mint: string, tokenProgram: string = TOKEN_PROGRAM): string {
+  return findProgramAddress([key(owner), key(tokenProgram), key(mint)], ATA_PROGRAM)
+}
+
+export interface MintInfo {
+  /** The SPL Token program or Token-2022: the one that owns the mint. */
+  program: string
+  decimals: number
+  /** Lamports to open an associated token account for this mint. */
+  accountRent: bigint
+  /** Basis points the token itself keeps from each transfer (Token-2022 transfer fees); 0 for most. */
+  transferFeeBps: number
+}
+
+interface ParsedMint {
+  value: {
+    owner?: string
+    data?: { parsed?: { type?: string; info?: { decimals?: number; extensions?: Array<{ extension?: string; state?: Record<string, unknown> }> } } }
+  } | null
+}
+
+/**
+ * Which program a mint belongs to, its decimals, and anything about it
+ * (Token-2022 extensions) that changes how a transfer must be built.
+ */
+export async function readMint(chain: Chain, settings: Settings, mint: string, expectedDecimals: number): Promise<MintInfo> {
+  const r = await jsonRpc<ParsedMint>(chain.id, settings, 'getAccountInfo', [mint, { encoding: 'jsonParsed', commitment: 'confirmed' }])
+  const value = r?.value
+  if (!value) throw new SolanaError('That token doesn’t exist on Solana.', 'BAD_TOKEN')
+  const program = value.owner
+  if (program !== TOKEN_PROGRAM && program !== TOKEN_2022_PROGRAM) throw new SolanaError('That isn’t a standard Solana token.', 'BAD_TOKEN')
+  const parsed = value.data?.parsed
+  const decimals = parsed?.info?.decimals
+  if (parsed?.type !== 'mint' || typeof decimals !== 'number') throw new SolanaError('Unexpected answer about that token.', 'BAD_TOKEN')
+  // transferChecked carries the decimals; if they differ from what the amount was read with, the amount is wrong.
+  if (decimals !== expectedDecimals) throw new SolanaError('The token’s decimals on Solana don’t match what Goldfelty expects. Nothing was built.', 'BAD_TOKEN')
+
+  // A Token-2022 associated account: the base 165 bytes, an account-type byte, then one entry per extension.
+  let accountBytes = program === TOKEN_2022_PROGRAM ? 165 + 1 + 4 /* ImmutableOwner */ : 165
+  let transferFeeBps = 0
+  for (const ext of parsed.info?.extensions ?? []) {
+    switch (ext.extension) {
+      case 'nonTransferable':
+        throw new SolanaError('This token can’t be transferred.', 'UNSUPPORTED_TOKEN')
+      case 'transferHook':
+        // A hook needs extra accounts in every transfer, which Goldfelty doesn't add.
+        if (ext.state?.programId) throw new SolanaError('This token runs its own code on every transfer, which Goldfelty can’t send yet. Send it from the wallet itself.', 'UNSUPPORTED_TOKEN')
+        accountBytes += 4 + 1
+        break
+      case 'transferFeeConfig': {
+        accountBytes += 4 + 8
+        const bps = (f: unknown): number => Number((f as { transferFeeBasisPoints?: number } | undefined)?.transferFeeBasisPoints ?? 0)
+        transferFeeBps = Math.max(bps(ext.state?.olderTransferFee), bps(ext.state?.newerTransferFee))
+        break
+      }
+      case 'pausableConfig':
+        if (ext.state?.paused) throw new SolanaError('Transfers of this token are paused by its issuer.', 'UNSUPPORTED_TOKEN')
+        accountBytes += 4
+        break
+    }
+  }
+  return { program, decimals, accountRent: rentFor(accountBytes), transferFeeBps }
 }
 
 interface AccountMeta {
@@ -136,7 +201,7 @@ const ix = {
     ],
     data: concat(u32(2), u64(lamports))
   }),
-  createAta: (payer: string, ata: string, owner: string, mint: string): Instruction => ({
+  createAta: (payer: string, ata: string, owner: string, mint: string, tokenProgram: string): Instruction => ({
     programId: ATA_PROGRAM,
     accounts: [
       { pubkey: payer, signer: true, writable: true },
@@ -144,12 +209,12 @@ const ix = {
       { pubkey: owner, signer: false, writable: false },
       { pubkey: mint, signer: false, writable: false },
       { pubkey: SYSTEM_PROGRAM, signer: false, writable: false },
-      { pubkey: TOKEN_PROGRAM, signer: false, writable: false }
+      { pubkey: tokenProgram, signer: false, writable: false }
     ],
     data: Uint8Array.of(1) // CreateIdempotent
   }),
-  transferChecked: (source: string, mint: string, dest: string, owner: string, amount: bigint, decimals: number): Instruction => ({
-    programId: TOKEN_PROGRAM,
+  transferChecked: (tokenProgram: string, source: string, mint: string, dest: string, owner: string, amount: bigint, decimals: number): Instruction => ({
+    programId: tokenProgram,
     accounts: [
       { pubkey: source, signer: false, writable: true },
       { pubkey: mint, signer: false, writable: false },
@@ -239,25 +304,31 @@ export async function planSolana(
     }
   } else {
     const mint = token.address
-    const source = associatedTokenAddress(from, mint)
-    const dest = associatedTokenAddress(to, mint)
+    // SPL Token or Token-2022: the program decides the account addresses and who handles the transfer.
+    const info = await readMint(chain, settings, mint, token.decimals)
+    const source = associatedTokenAddress(from, mint, info.program)
+    const dest = associatedTokenAddress(to, mint, info.program)
     const balance = await jsonRpc<{ value: { amount: string } }>(chain.id, settings, 'getTokenAccountBalance', [source, { commitment: 'confirmed' }]).catch(() => null)
-    const held = balance ? BigInt(balance.value.amount) : 0n
+    const held = balance && /^\d+$/.test(String(balance.value?.amount)) ? BigInt(balance.value.amount) : 0n
     if (held < units + (fee?.units ?? 0n)) {
       throw new SolanaError(`This wallet’s main ${token.symbol} account doesn’t hold enough to cover this and the fee.`, 'INSUFFICIENT')
     }
     if (!(await exists(chain, settings, dest)).exists) {
-      instructions.push(ix.createAta(from, dest, to, mint))
-      networkFee += TOKEN_ACCOUNT_RENT
+      instructions.push(ix.createAta(from, dest, to, mint, info.program))
+      networkFee += info.accountRent
       computeUnits += CU_OPEN_ACCOUNT
       warnings.push(`The recipient has no ${token.symbol} account yet. Opening one costs about 0.002 SOL, once, paid by you.`)
     }
-    instructions.push(ix.transferChecked(source, mint, dest, from, units, token.decimals))
+    if (info.transferFeeBps > 0) {
+      warnings.push(`${token.symbol} keeps up to ${info.transferFeeBps / 100}% of every transfer as its own fee, so the recipient gets a little less.`)
+    }
+    // transferChecked with the mint's decimals: the token program refuses it if they're wrong.
+    instructions.push(ix.transferChecked(info.program, source, mint, dest, from, units, info.decimals))
     if (fee) {
-      const feeAccount = associatedTokenAddress(fee.recipient, mint)
+      const feeAccount = associatedTokenAddress(fee.recipient, mint, info.program)
       // Never make the user pay to open Goldfelty's own account.
       if ((await exists(chain, settings, feeAccount)).exists) {
-        instructions.push(ix.transferChecked(source, mint, feeAccount, from, fee.units, token.decimals))
+        instructions.push(ix.transferChecked(info.program, source, mint, feeAccount, from, fee.units, info.decimals))
         feeIncluded = true
       }
     }

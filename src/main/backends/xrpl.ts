@@ -30,6 +30,8 @@ export interface XrpAccount {
   ownerCount: number
   flags: number
   sequence: number
+  /** The ledger the answer is from. */
+  ledgerIndex: number
 }
 
 /** Reserves above these would mean a broken or hostile server: the real ones have only ever gone down. */
@@ -55,12 +57,15 @@ export async function xrpReserves(chainId: number, settings: Settings): Promise<
 
 /** An account as of the last validated ledger ('validated') or including pending transactions ('current'). */
 export async function readXrpAccount(chainId: number, settings: Settings, address: string, ledger: 'validated' | 'current' = 'validated'): Promise<XrpAccount> {
-  const r = await xrplCall<{ account_data?: { Balance?: string; OwnerCount?: number; Flags?: number; Sequence?: number } }>(chainId, settings, 'account_info', {
-    account: address,
-    ledger_index: ledger
-  })
+  const r = await xrplCall<{
+    account_data?: { Balance?: string; OwnerCount?: number; Flags?: number; Sequence?: number }
+    ledger_index?: number
+    ledger_current_index?: number
+  }>(chainId, settings, 'account_info', { account: address, ledger_index: ledger })
+  const at = Number(r.ledger_current_index ?? r.ledger_index ?? 0)
+  const ledgerIndex = Number.isSafeInteger(at) && at > 0 ? at : 0
   // An address that was never funded doesn't exist on the ledger yet.
-  if (r.error === 'actNotFound') return { exists: false, balance: 0n, ownerCount: 0, flags: 0, sequence: 0 }
+  if (r.error === 'actNotFound') return { exists: false, balance: 0n, ownerCount: 0, flags: 0, sequence: 0, ledgerIndex }
   if (r.error) throw new BackendError(`The XRP Ledger said: ${String(r.error).slice(0, 80)}`)
   const data = r.account_data
   const balance = drops(data?.Balance)
@@ -70,7 +75,8 @@ export async function readXrpAccount(chainId: number, settings: Settings, addres
     balance,
     ownerCount: Number.isSafeInteger(data.OwnerCount) ? Number(data.OwnerCount) : 0,
     flags: Number.isSafeInteger(data.Flags) ? Number(data.Flags) : 0,
-    sequence: Number.isSafeInteger(data.Sequence) ? Number(data.Sequence) : 0
+    sequence: Number.isSafeInteger(data.Sequence) ? Number(data.Sequence) : 0,
+    ledgerIndex
   }
 }
 

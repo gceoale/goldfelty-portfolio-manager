@@ -1,44 +1,42 @@
 import * as bitcoin from 'bitcoinjs-lib'
-import { getJson, request } from '../backends/http.ts'
 import { UTXO_NETWORKS } from '../addresses.ts'
-import { BTC_DUST } from '../fees.ts'
+import {
+  UtxoError,
+  boundFeeRate,
+  fetchFeeRate,
+  listUtxos,
+  paramsFor,
+  pushTransaction,
+  rawTransaction,
+  transactionStatus,
+  type InputKind,
+  type Utxo
+} from './utxoChains.ts'
 import type { Chain, Settings } from '../../shared/types.ts'
 
 /**
- * Bitcoin transfers.
+ * Bitcoin transfers (and, with their own limits, Litecoin and Dogecoin).
  *
  * Goldfelty picks the coins, builds an unsigned PSBT and asks the wallet to
  * sign its inputs. The Goldfelty fee, when there is one, is an extra output
  * of the same transaction, so the wallet shows both payments on one screen
  * and the user approves them together. What comes back is checked against
  * what was asked for, byte for byte, before Goldfelty broadcasts it itself.
+ *
+ * Every output is at least the chain's dust limit; change smaller than that
+ * goes to the miners rather than making an output nobody could spend. Fee
+ * rates outside the chain's sane range are refused, as is a network fee
+ * larger than the user saw when they reviewed the transfer.
  */
 
-export class BitcoinError extends Error {
-  readonly code: string
-  constructor(message: string, code = 'BTC_FAILED') {
-    super(message)
-    this.code = code
-  }
-}
-
-type InputKind = 'p2wpkh' | 'p2tr' | 'p2sh-p2wpkh' | 'p2pkh'
+export class BitcoinError extends UtxoError {}
 
 /** Virtual bytes each input type adds once signed. */
 const INPUT_VBYTES: Record<InputKind, number> = { p2wpkh: 68, p2tr: 58, 'p2sh-p2wpkh': 91, p2pkh: 148 }
 const OVERHEAD_VBYTES = 11
 /** Spending more coins than this in one go is never needed and would make huge PSBTs. */
 const MAX_INPUTS = 200
-/** Refuse fee rates beyond this, sat/vB: a sign of a broken or hostile fee API. */
-const MAX_FEE_RATE = 500
 const RBF_SEQUENCE = 0xfffffffd
-
-interface Utxo {
-  txid: string
-  vout: number
-  value: number
-  status?: { confirmed?: boolean }
-}
 
 export interface BitcoinPlan {
   psbtHex: string
@@ -49,11 +47,21 @@ export interface BitcoinPlan {
   /** The unsigned transaction, for comparison with what the wallet returns. */
   unsignedTx: string
   outputs: Array<{ address: string; value: bigint }>
+  /** Whether the Goldfelty fee is one of the outputs. It is left out when it would be dust. */
+  feeIncluded: boolean
+}
+
+export interface PlanLimits {
+  /** Use this rate (the one the user reviewed) instead of fetching a new one. */
+  feeRate?: number
+  /** The network fee the user reviewed: the plan may not cost more. */
+  maxNetworkFee?: bigint
 }
 
 function network(chain: Chain): bitcoin.Network {
+  paramsFor(chain)
   const n = UTXO_NETWORKS[chain.key]
-  if (!n || chain.key !== 'bitcoin') throw new BitcoinError(`Goldfelty can’t send on ${chain.name}.`, 'UNSUPPORTED')
+  if (!n) throw new BitcoinError(`Goldfelty can’t send on ${chain.name}.`, 'UNSUPPORTED')
   return n
 }
 
@@ -70,10 +78,15 @@ function outputVbytes(script: Uint8Array): number {
 }
 
 /** How the wallet's own address is spent, and the extra data each type needs in a PSBT. */
-function spendInfo(address: string, publicKey: string | null | undefined, net: bitcoin.Network) {
-  const script = bitcoin.address.toOutputScript(address, net)
+function spendInfo(chain: Chain, address: string, publicKey: string | null | undefined, net: bitcoin.Network) {
+  let script: Buffer
+  try {
+    script = bitcoin.address.toOutputScript(address, net)
+  } catch {
+    throw new BitcoinError(`That isn’t a ${chain.name} address.`, 'BAD_ADDRESS')
+  }
   const kind = kindOf(script)
-  if (!kind) throw new BitcoinError('Goldfelty can’t spend from this kind of Bitcoin address.', 'UNSUPPORTED_ADDRESS')
+  if (!kind || !paramsFor(chain).kinds.includes(kind)) throw new BitcoinError(`Goldfelty can’t spend from this kind of ${chain.name} address.`, 'UNSUPPORTED_ADDRESS')
   const pubkey = publicKey ? Buffer.from(publicKey, 'hex') : null
   let redeemScript: Buffer | undefined
   let tapInternalKey: Buffer | undefined
@@ -94,14 +107,9 @@ function spendInfo(address: string, publicKey: string | null | undefined, net: b
   return { script, kind, redeemScript, tapInternalKey }
 }
 
-/** sat/vB for confirmation within about three blocks. */
+/** Base units per vbyte for confirmation within about three blocks, within the chain's sane range. */
 export async function feeRate(chain: Chain, settings: Settings): Promise<number> {
-  const estimates = await getJson<Record<string, number>>(chain.id, settings, '/fee-estimates')
-  const raw = estimates['3'] ?? estimates['2'] ?? estimates['6'] ?? estimates['1']
-  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= 0) throw new BitcoinError('Couldn’t get a Bitcoin fee estimate.', 'NO_FEE_RATE')
-  const rate = Math.max(1, Math.ceil(raw))
-  if (rate > MAX_FEE_RATE) throw new BitcoinError(`Bitcoin fees are unusually high right now (${rate} sat/vB). Try again later.`, 'FEE_TOO_HIGH')
-  return rate
+  return fetchFeeRate(chain, settings)
 }
 
 /**
@@ -114,30 +122,46 @@ export async function planBitcoin(
   from: { address: string; publicKey?: string | null },
   to: string,
   units: bigint,
-  fee: { recipient: string; units: bigint } | null
+  fee: { recipient: string; units: bigint } | null,
+  limits: PlanLimits = {}
 ): Promise<BitcoinPlan> {
+  const params = paramsFor(chain)
   const net = network(chain)
-  const spend = spendInfo(from.address, from.publicKey, net)
-  if (units < BTC_DUST) throw new BitcoinError(`Bitcoin can’t send less than ${BTC_DUST} satoshis.`, 'DUST')
+  const spend = spendInfo(chain, from.address, from.publicKey, net)
+  if (units < params.dust) throw new BitcoinError(`${chain.name} can’t send less than ${params.dust} of its smallest unit.`, 'DUST')
+  if (units > BigInt(Number.MAX_SAFE_INTEGER)) throw new BitcoinError('That amount is too large to send in one go.', 'BAD_AMOUNT')
+
+  let toScript: Buffer
+  try {
+    toScript = bitcoin.address.toOutputScript(to, net)
+  } catch {
+    throw new BitcoinError(`That isn’t a ${chain.name} address.`, 'BAD_ADDRESS')
+  }
+  const outputs: Array<{ address: string; value: bigint }> = [{ address: to, value: units }]
+  const outScripts: Buffer[] = [toScript]
+  // The fee rides along only as a real output: never dust, and only to an address on this chain.
+  let feeIncluded = false
+  if (fee && fee.units >= params.dust && fee.units <= BigInt(Number.MAX_SAFE_INTEGER)) {
+    try {
+      outScripts.push(bitcoin.address.toOutputScript(fee.recipient, net))
+      outputs.push({ address: fee.recipient, value: fee.units })
+      feeIncluded = true
+    } catch {
+      // Not an address here: no fee rather than a broken transaction.
+    }
+  }
 
   const [utxos, rate] = await Promise.all([
-    getJson<Utxo[]>(chain.id, settings, `/address/${encodeURIComponent(from.address)}/utxo`),
-    feeRate(chain, settings)
+    listUtxos(chain, settings, from.address),
+    limits.feeRate !== undefined ? boundFeeRate(chain, limits.feeRate) : fetchFeeRate(chain, settings)
   ])
-  if (!Array.isArray(utxos)) throw new BitcoinError('Unexpected answer from the Bitcoin API.')
 
-  const outputs: Array<{ address: string; value: bigint }> = [{ address: to, value: units }]
-  if (fee) outputs.push({ address: fee.recipient, value: fee.units })
-  const outScripts = outputs.map((o) => bitcoin.address.toOutputScript(o.address, net))
   const changeVbytes = outputVbytes(spend.script)
   const fixedVbytes = OVERHEAD_VBYTES + outScripts.reduce((n, s) => n + outputVbytes(s), 0)
   const target = outputs.reduce((n, o) => n + o.value, 0n)
 
   // Largest coins first: fewest inputs, so the lowest network fee.
-  const coins = utxos
-    .filter((u) => typeof u.txid === 'string' && /^[0-9a-f]{64}$/i.test(u.txid) && Number.isInteger(u.vout) && Number.isSafeInteger(u.value) && u.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .slice(0, MAX_INPUTS)
+  const coins = [...utxos].sort((a, b) => b.value - a.value).slice(0, MAX_INPUTS)
 
   const chosen: Utxo[] = []
   let total = 0n
@@ -150,14 +174,14 @@ export async function planBitcoin(
     const inputVbytes = chosen.length * INPUT_VBYTES[spend.kind]
     const feeWithChange = BigInt(Math.ceil((fixedVbytes + inputVbytes + changeVbytes) * rate))
     const feeWithout = BigInt(Math.ceil((fixedVbytes + inputVbytes) * rate))
-    if (total >= target + feeWithChange + BTC_DUST) {
+    if (total >= target + feeWithChange + params.dust) {
       change = total - target - feeWithChange
       networkFee = feeWithChange
       done = true
       break
     }
     if (total >= target + feeWithout) {
-      // Too little left for a change output: it goes to the miners instead.
+      // Too little left for a change output above dust: it goes to the miners instead.
       change = 0n
       networkFee = total - target
       done = true
@@ -165,7 +189,13 @@ export async function planBitcoin(
     }
   }
   if (!done) {
-    throw new BitcoinError('There isn’t enough BTC at this address to cover this, the fees and the network fee.', 'INSUFFICIENT')
+    throw new BitcoinError(`There isn’t enough ${params.symbol} at this address to cover this, the fees and the network fee.`, 'INSUFFICIENT')
+  }
+  if (networkFee > params.maxNetworkFee) {
+    throw new BitcoinError(`The ${chain.name} network fee would be unusually high. Nothing was built. Try again later, or with fewer, larger coins.`, 'FEE_TOO_HIGH')
+  }
+  if (limits.maxNetworkFee !== undefined && networkFee > limits.maxNetworkFee) {
+    throw new BitcoinError('The network fee went up since you reviewed this transfer. Review it again.', 'FEE_CHANGED')
   }
 
   const psbt = new bitcoin.Psbt({ network: net })
@@ -181,9 +211,7 @@ export async function planBitcoin(
     if (spend.tapInternalKey) input.tapInternalKey = spend.tapInternalKey
     if (spend.kind === 'p2pkh') {
       delete input.witnessUtxo
-      const hex = await request(chain.id, settings, `/tx/${coin.txid}/hex`)
-      if (!/^[0-9a-f]+$/i.test(hex.trim())) throw new BitcoinError('Unexpected answer from the Bitcoin API.')
-      input.nonWitnessUtxo = Buffer.from(hex.trim(), 'hex')
+      input.nonWitnessUtxo = await rawTransaction(chain, settings, coin.txid)
     }
     psbt.addInput(input)
   }
@@ -199,7 +227,8 @@ export async function planBitcoin(
     networkFee,
     feeRate: rate,
     unsignedTx: unsignedTxHex(psbt),
-    outputs
+    outputs,
+    feeIncluded
   }
 }
 
@@ -207,11 +236,18 @@ function unsignedTxHex(psbt: bitcoin.Psbt): string {
   return (psbt.data.globalMap.unsignedTx as unknown as { toBuffer(): Buffer }).toBuffer().toString('hex')
 }
 
+/**
+ * bitcoinjs refuses to extract a transaction above its own fee-rate ceiling.
+ * The plan already bounded the fee; folded dust change can push the
+ * effective rate past that ceiling on Dogecoin, so the plan's bound rules.
+ */
+const NO_EXTRACT_CEILING = Number.MAX_SAFE_INTEGER
+
 function parsePsbt(text: string, net: bitcoin.Network): bitcoin.Psbt {
   const t = text.trim()
   try {
-    if (/^70736274ff[0-9a-f]*$/i.test(t)) return bitcoin.Psbt.fromHex(t, { network: net })
-    return bitcoin.Psbt.fromBase64(t, { network: net })
+    if (/^70736274ff[0-9a-f]*$/i.test(t)) return bitcoin.Psbt.fromHex(t, { network: net, maximumFeeRate: NO_EXTRACT_CEILING })
+    return bitcoin.Psbt.fromBase64(t, { network: net, maximumFeeRate: NO_EXTRACT_CEILING })
   } catch {
     throw new BitcoinError('The wallet returned something that isn’t a PSBT.', 'BAD_PSBT')
   }
@@ -245,15 +281,14 @@ export function finishBitcoin(chain: Chain, plan: BitcoinPlan, signed: string): 
   return { hex: tx.toHex(), txid: tx.getId() }
 }
 
-/** Broadcast through the same Esplora API. Returns the txid it reports. */
+/** Broadcast through the chain's API. Returns the txid it reports. */
 export async function broadcastBitcoin(chain: Chain, settings: Settings, signed: { hex: string; txid: string }): Promise<string> {
-  const answer = (await request(chain.id, settings, '/tx', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: signed.hex })).trim()
+  const answer = await pushTransaction(chain, settings, signed.hex)
   if (answer !== signed.txid) throw new BitcoinError('The network gave back a different transaction id. Check the explorer before trying again.', 'TXID_MISMATCH')
   return answer
 }
 
 /** 'confirmed' once in a block; 'pending' while in the mempool or unknown. */
 export async function bitcoinStatus(chain: Chain, settings: Settings, txid: string): Promise<'confirmed' | 'pending'> {
-  const status = await getJson<{ confirmed?: boolean }>(chain.id, settings, `/tx/${txid}/status`)
-  return status.confirmed ? 'confirmed' : 'pending'
+  return transactionStatus(chain, settings, txid)
 }

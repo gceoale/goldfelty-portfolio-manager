@@ -124,9 +124,6 @@ async function readSolana(chain: Chain, address: string, tokens: TokenDef[], set
 
 /* ---- Tron -------------------------------------------------------------------------- */
 
-/** balanceOf(address) */
-const BALANCE_OF = '70a08231'
-
 /** A TRC-20 balance, asked of the token contract itself. */
 export async function readTrc20Balance(chain: Chain, settings: Settings, owner: string, contract: string): Promise<bigint> {
   const r = await postJson<{ result?: { result?: boolean; message?: string }; constant_result?: string[] }>(chain.id, settings, '/wallet/triggerconstantcontract', {

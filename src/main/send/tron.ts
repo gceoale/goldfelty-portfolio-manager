@@ -135,8 +135,18 @@ export function decodeTronRaw(rawHex: string): DecodedTron {
 /** The 21-byte form (0x41 prefix) addresses take inside a transaction. */
 const tron21 = (address: string): string => '41' + tronToHex20(address)
 
-function transferData(to: string, units: bigint): string {
+const MAX_UINT256 = (1n << 256n) - 1n
+
+/** transfer(to, units) calldata: the selector, then the address and the amount as 32-byte words. */
+export function transferData(to: string, units: bigint): string {
+  if (units <= 0n || units > MAX_UINT256) throw new TronError('That amount can’t be sent.', 'BAD_AMOUNT')
   return TRANSFER_SELECTOR + tronToHex20(to).padStart(64, '0') + units.toString(16).padStart(64, '0')
+}
+
+/** TronGrid takes TRX amounts as JSON numbers, so they must fit one exactly. */
+function sunAmount(units: bigint): number {
+  if (units <= 0n || units > BigInt(Number.MAX_SAFE_INTEGER)) throw new TronError('That amount can’t be sent.', 'BAD_AMOUNT')
+  return Number(units)
 }
 
 /** Throw unless `tx` is exactly a transfer of `units` of `token` from `from` to `to`. */
@@ -147,7 +157,8 @@ export function checkTronTx(tx: TronTx, from: string, to: string, token: TokenDe
   if (d.owner !== tron21(from)) throw new TronError('The transaction is from a different address. Nothing was sent.', 'TAMPERED')
   if (d.expiration < BigInt(now) || d.expiration > BigInt(now + 24 * 3_600_000)) throw new TronError('The transaction has an odd expiry. Nothing was sent.', 'BAD_TX')
   if (token.address === null) {
-    if (d.type !== TRANSFER_CONTRACT || d.to !== tron21(to) || d.amount !== units) {
+    // A TRX transfer burns no energy, so it has no business carrying a fee limit.
+    if (d.type !== TRANSFER_CONTRACT || d.to !== tron21(to) || d.amount !== units || d.feeLimit !== 0n) {
       throw new TronError('TronGrid built a different transfer than the one you entered. Nothing was sent.', 'TAMPERED')
     }
     return
@@ -157,7 +168,8 @@ export function checkTronTx(tx: TronTx, from: string, to: string, token: TokenDe
     d.to !== tron21(token.address) ||
     d.callValue !== 0n ||
     d.data.toLowerCase() !== transferData(to, units) ||
-    d.feeLimit > TRC20_FEE_LIMIT
+    // Exactly the limit asked for: none would fail without staked energy, more could burn more TRX.
+    d.feeLimit !== TRC20_FEE_LIMIT
   ) {
     throw new TronError('TronGrid built a different transfer than the one you entered. Nothing was sent.', 'TAMPERED')
   }
@@ -170,7 +182,7 @@ export async function buildTron(chain: Chain, settings: Settings, from: string, 
     const r = await postJson<TronTx & { Error?: string }>(chain.id, settings, '/wallet/createtransaction', {
       owner_address: from,
       to_address: to,
-      amount: Number(units),
+      amount: sunAmount(units),
       visible: true
     })
     if (r.Error) throw new TronError(`TronGrid refused the transfer: ${String(r.Error).slice(0, 200)}`)
@@ -221,28 +233,79 @@ export async function broadcastTron(chain: Chain, settings: Settings, tx: TronTx
   return tx.txID
 }
 
-/** A rough upper bound on the network fee, in sun, assuming no staked energy or bandwidth. */
-export async function estimateTronFee(chain: Chain, settings: Settings, from: string, to: string, token: TokenDef, units: bigint): Promise<bigint> {
-  const BANDWIDTH = 350n * 1_000n
+/** Bandwidth for one transfer, burned as TRX when none is staked: 350 bytes at 1,000 sun. */
+const BANDWIDTH_SUN = 350n * 1_000n
+/** Activating a new account with a TRX transfer: 1 TRX, plus 0.1 TRX of bandwidth. */
+export const TRON_ACTIVATION_SUN = 1_100_000n
+
+/** Whether a Tron address has an account yet. An address nothing has activated reads as {}. */
+export async function tronAccount(chain: Chain, settings: Settings, address: string): Promise<{ active: boolean; balance: bigint }> {
+  const account = await postJson<{ address?: string; balance?: number; create_time?: number }>(chain.id, settings, '/wallet/getaccount', { address, visible: true })
+  const active = !!account && typeof account === 'object' && Object.keys(account).length > 0
+  const balance = active && Number.isSafeInteger(account.balance) && Number(account.balance) > 0 ? BigInt(account.balance!) : 0n
+  return { active, balance }
+}
+
+export interface TronQuote {
+  /** Sun for this one transfer, at most: no staked energy or bandwidth assumed. */
+  networkFee: bigint
+  warnings: string[]
+}
+
+/**
+ * What one transfer will cost, and anything about the accounts worth
+ * saying first: a recipient that isn't activated yet, a sender that can't
+ * pay, or a token transfer the contract would refuse.
+ */
+export async function quoteTron(chain: Chain, settings: Settings, from: string, to: string, token: TokenDef, units: bigint): Promise<TronQuote> {
+  const warnings: string[] = []
+  const [sender, recipient] = await Promise.all([tronAccount(chain, settings, from), tronAccount(chain, settings, to)])
+  if (!sender.active) warnings.push('This Tron address hasn’t been activated yet, so it can’t send. Send some TRX to it first.')
   if (token.address === null) {
-    const account = await postJson<Record<string, unknown>>(chain.id, settings, '/wallet/getaccount', { address: to, visible: true })
-    // Sending TRX to an address that has never been used activates it, which costs 1 TRX more.
-    return Object.keys(account).length === 0 ? BANDWIDTH + 1_100_000n : BANDWIDTH
+    sunAmount(units)
+    if (!recipient.active) {
+      warnings.push('That Tron address hasn’t been activated yet. Sending TRX to it activates it, which costs about 1.1 TRX more, paid by you.')
+      return { networkFee: BANDWIDTH_SUN + TRON_ACTIVATION_SUN, warnings }
+    }
+    return { networkFee: BANDWIDTH_SUN, warnings }
+  }
+  if (!recipient.active) {
+    warnings.push(`That Tron address hasn’t been activated yet. The ${token.symbol} will arrive, but its owner will need some TRX before they can move it.`)
   }
   const [sim, params] = await Promise.all([
-    postJson<{ energy_used?: number }>(chain.id, settings, '/wallet/triggerconstantcontract', {
-      owner_address: from,
-      contract_address: token.address,
-      function_selector: 'transfer(address,uint256)',
-      parameter: transferData(to, units).slice(8),
-      visible: true
-    }),
+    postJson<{ energy_used?: number; result?: { result?: boolean; message?: string }; transaction?: { ret?: Array<{ ret?: string }> } }>(
+      chain.id,
+      settings,
+      '/wallet/triggerconstantcontract',
+      {
+        owner_address: from,
+        contract_address: token.address,
+        function_selector: 'transfer(address,uint256)',
+        parameter: transferData(to, units).slice(8),
+        visible: true
+      }
+    ),
     postJson<{ chainParameter?: Array<{ key: string; value?: number }> }>(chain.id, settings, '/wallet/getchainparameters', {})
   ])
-  const energyFee = BigInt(params.chainParameter?.find((p) => p.key === 'getEnergyFee')?.value ?? 210)
-  const energy = BigInt(sim.energy_used ?? 65_000)
-  const estimate = energy * energyFee + BANDWIDTH
-  return estimate > TRC20_FEE_LIMIT ? TRC20_FEE_LIMIT : estimate
+  if (sim.result?.result === false || sim.transaction?.ret?.[0]?.ret === 'FAILED') {
+    warnings.push(`The ${token.symbol} contract would refuse this transfer as it stands. Check the balance and the amount.`)
+  }
+  const rawFee = params.chainParameter?.find((p) => p.key === 'getEnergyFee')?.value
+  const energyFee = BigInt(Number.isSafeInteger(rawFee) && rawFee! > 0 && rawFee! < 10_000 ? rawFee! : 210)
+  const rawEnergy = sim.energy_used
+  // A transfer to an address that has never held the token costs about twice the energy.
+  const energy = BigInt(Number.isSafeInteger(rawEnergy) && rawEnergy! > 0 ? rawEnergy! : recipient.active ? 65_000 : 130_000)
+  const estimate = energy * energyFee + BANDWIDTH_SUN
+  if (estimate > TRC20_FEE_LIMIT) {
+    warnings.push('This transfer needs more energy than Goldfelty lets it burn (50 TRX). Without staked energy it may fail, and the energy used is still charged.')
+    return { networkFee: TRC20_FEE_LIMIT, warnings }
+  }
+  return { networkFee: estimate, warnings }
+}
+
+/** A rough upper bound on the network fee, in sun, assuming no staked energy or bandwidth. */
+export async function estimateTronFee(chain: Chain, settings: Settings, from: string, to: string, token: TokenDef, units: bigint): Promise<bigint> {
+  return (await quoteTron(chain, settings, from, to, token, units)).networkFee
 }
 
 export async function tronStatus(chain: Chain, settings: Settings, txid: string): Promise<'confirmed' | 'failed' | 'pending'> {
