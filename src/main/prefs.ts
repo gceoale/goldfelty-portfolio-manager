@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, existsSync, renameSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Settings, UpgradeNotice } from '../shared/types.ts'
+import { parseWindowState, sameState, type WindowState } from './windowState.ts'
 
 /**
  * The little the app needs before it is unlocked: the theme to draw the lock
@@ -49,11 +50,43 @@ const fresh = (): PrefsData => ({
 export class Prefs {
   private readonly file: string
   private data: PrefsData
+  /** Kept apart from prefs.json: it says nothing about the user, only where the window was. */
+  private readonly windowFile: string
+  private window: WindowState | null
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true })
     this.file = join(dataDir, 'prefs.json')
     this.data = this.load(dataDir)
+    this.windowFile = join(dataDir, 'window.json')
+    this.window = this.loadWindow()
+  }
+
+  private loadWindow(): WindowState | null {
+    try {
+      return parseWindowState(JSON.parse(readFileSync(this.windowFile, 'utf8')))
+    } catch {
+      // Missing or damaged: the window opens centred, nothing more.
+      return null
+    }
+  }
+
+  /** The main window's last size and position, or null to open centred. */
+  get windowState(): WindowState | null {
+    return this.window
+  }
+
+  setWindowState(state: WindowState): void {
+    const next = parseWindowState(state)
+    if (!next || sameState(next, this.window)) return
+    this.window = next
+    try {
+      const tmp = `${this.windowFile}.tmp`
+      writeFileSync(tmp, JSON.stringify(next), { mode: 0o600 })
+      renameSync(tmp, this.windowFile)
+    } catch {
+      // Not worth failing over; it reopens centred next time.
+    }
   }
 
   private load(dataDir: string): PrefsData {

@@ -26,7 +26,7 @@ export const UTXO_NETWORKS: Record<string, bitcoin.Network> = {
   },
   dogecoin: {
     messagePrefix: '\x19Dogecoin Signed Message:\n',
-    // Dogecoin has no segwit; the prefix is never matched.
+    // Dogecoin has no segwit. bitcoinjs needs a prefix here; isUtxoAddress refuses addresses that use it.
     bech32: 'doge',
     bip32: { public: 0x02facafd, private: 0x02fac398 },
     pubKeyHash: 0x1e,
@@ -105,6 +105,8 @@ export function base58CheckEncode(payload: Uint8Array, alphabet = B58_BITCOIN): 
 export function isUtxoAddress(address: string, chainKey: string): boolean {
   const network = UTXO_NETWORKS[chainKey]
   if (!network) return false
+  // Dogecoin has no segwit: a "doge1…" address would be unspendable, so it is never valid.
+  if (chainKey === 'dogecoin' && /^doge1/i.test(address)) return false
   try {
     bitcoin.address.toOutputScript(address, network)
     return true
@@ -117,6 +119,10 @@ export function isSolanaAddress(address: string): boolean {
   const raw = base58Decode(address)
   return !!raw && raw.length === 32 && address.length >= 32 && address.length <= 44
 }
+
+/** The two programs Solana tokens live under: the original SPL Token program and Token-2022. */
+export const SOLANA_TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
+export const SOLANA_TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
 
 export function isTronAddress(address: string): boolean {
   const payload = base58CheckDecode(address)
@@ -134,6 +140,34 @@ export function isXrpAddress(address: string): boolean {
   if (!address.startsWith('r')) return false
   const payload = base58CheckDecode(address, B58_RIPPLE)
   return !!payload && payload.length === 21 && payload[0] === 0x00
+}
+
+/** The largest destination tag the XRP Ledger takes (a 32-bit unsigned integer). */
+const MAX_XRP_TAG = 4_294_967_295
+
+/** A destination tag, or null when none was given. Throws on anything that isn't one. */
+export function parseXrpTag(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  const text = String(raw).trim()
+  if (!/^\d{1,10}$/.test(text) || Number(text) > MAX_XRP_TAG) throw new AddressError('A destination tag is a whole number from 0 to 4294967295.')
+  return Number(text)
+}
+
+/**
+ * An XRP recipient as people paste it: an address, optionally with a
+ * destination tag as `?dt=123` (the common URI form) or `?tag=123`.
+ */
+export function parseXrpDestination(raw: string): { address: string; tag: number | null } {
+  const text = String(raw ?? '').trim()
+  const [address, query] = text.split('?', 2)
+  if (!isXrpAddress(address)) throw new AddressError('That isn’t a valid XRP address.')
+  if (query === undefined) return { address, tag: null }
+  const params = new URLSearchParams(query)
+  const tags = [...params.getAll('dt'), ...params.getAll('tag')]
+  if (tags.length !== 1 || [...params.keys()].some((k) => k !== 'dt' && k !== 'tag')) throw new AddressError('That XRP address has something after it Goldfelty can’t read.')
+  const tag = parseXrpTag(tags[0])
+  if (tag === null) throw new AddressError('A destination tag is a whole number from 0 to 4294967295.')
+  return { address, tag }
 }
 
 export interface DetectedAddress {

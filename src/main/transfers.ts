@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { formatUnits, getAddress, isAddress, parseUnits } from 'ethers'
+import { MaxUint256, formatUnits, getAddress, isAddress, parseUnits } from 'ethers'
 import type { Store } from './store.ts'
 import { providerFor } from './rpc.ts'
 import { fetchPrices } from './prices.ts'
@@ -11,7 +11,7 @@ import { canSign } from '../shared/types.ts'
 import { sameAddress, validateFor } from './addresses.ts'
 import { isEnsName, resolveEns } from './ens.ts'
 import { otherStatus, quoteOther, sendOther, type OtherSigner } from './send/other.ts'
-import type { Balance, Chain, RouteOption, SendQuote, SendResult, Settings, TokenDef, TransferRecord, Wallet } from '../shared/types.ts'
+import type { Balance, Chain, ChainFamily, RouteOption, SendQuote, SendResult, Settings, TokenDef, TransferRecord, Wallet } from '../shared/types.ts'
 
 /**
  * Sending, from wallets the user owns.
@@ -146,6 +146,8 @@ function parseAmount(amount: string, token: TokenDef): bigint {
     throw new SendError('That amount isn’t a number Goldfelty can use.', 'BAD_AMOUNT')
   }
   if (units <= 0n) throw new SendError('Enter an amount above zero.', 'BAD_AMOUNT')
+  // Past the largest on-chain amount: no wallet could hold it, so refuse it here.
+  if (units > MaxUint256) throw new SendError('That amount is too large.', 'BAD_AMOUNT')
   return units
 }
 
@@ -173,11 +175,11 @@ export function buildTransaction(wallet: Wallet, token: TokenDef, to: string, un
  * first and last characters of one you use, hoping you copy it from your
  * history. Flag a recipient that looks like a known address but isn't one.
  */
-export function lookalikeOf(to: string, known: string[]): string | null {
+export function lookalikeOf(to: string, known: string[], family: ChainFamily = 'evm'): string | null {
   const t = to.toLowerCase()
+  // Exactly the same address, by the rules of its format: base58 addresses are case-sensitive.
   for (const candidate of known) {
-    const c = candidate.toLowerCase()
-    if (c === t) return null
+    if (sameAddress(family, candidate, to)) return null
   }
   // The start (after any 0x) and the end are what people check by eye.
   for (const candidate of known) {
@@ -251,7 +253,7 @@ export async function quoteTransfer(
     warnings.push('That address was created by an earlier version of Goldfelty. Nothing can move funds out of it.')
   }
   const known = [...store.wallets.map((w) => w.address), ...store.transfers.map((t) => t.counterparty)]
-  const lookalike = lookalikeOf(to, known)
+  const lookalike = lookalikeOf(to, known, chain.family)
   if (lookalike) {
     warnings.push(
       `This address looks like ${lookalike.slice(0, 6)}…${lookalike.slice(-4)}, which you’ve used before, but it’s a different address. ` +

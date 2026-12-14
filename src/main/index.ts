@@ -5,14 +5,18 @@ import { Store } from './store.ts'
 import { Vault } from './vault.ts'
 import { Prefs } from './prefs.ts'
 import { registerIpc, startAutoLock, lockApp, type Runtime } from './ipc.ts'
-import { registerDeepLinks, onDeepLink } from './deepLinks.ts'
+import { registerDeepLinks, onBringForward } from './deepLinks.ts'
 import { ConnectionManager } from './connections/index.ts'
 import { openConnector } from './connections/hiddenBrowser.ts'
 import { disposeProviders } from './rpc.ts'
 import { Updater, detectThisInstall, updateArch } from './updater.ts'
+import { backgroundFor, placeWindow } from './windowState.ts'
+import { externalUrl, isAppUrl as isRendererUrl } from './navigation.ts'
+import { menuTemplate } from './menu.ts'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const isDev = !app.isPackaged
+const isMac = process.platform === 'darwin'
 const devServer = isDev ? process.env.ELECTRON_RENDERER_URL : undefined
 
 // Every renderer sandboxed, whatever a window's own options say. Skipped only
@@ -21,34 +25,32 @@ const devServer = isDev ? process.env.ELECTRON_RENDERER_URL : undefined
 // starting at all; each window still sets sandbox: true regardless.
 if (!app.commandLine.hasSwitch('no-sandbox')) app.enableSandbox()
 
-// One store, one process. A second instance would race on the encrypted file.
+// One store, one process. A second instance would race on the encrypted file,
+// so it exits at once; the running one gets its argv (and any link in it)
+// through 'second-instance' and comes to the front.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
   process.exit(0)
 }
 
 app.setName('Goldfelty Portfolio Manager')
+// Before ready: macOS can send a launch link as soon as the app starts.
 registerDeepLinks()
 
 const rendererFile = join(__dirname, '../renderer/index.html')
 const rendererUrl = devServer ?? pathToFileURL(rendererFile).href
 
 let runtime: Runtime | undefined
+let prefs: Prefs | undefined
 let autoLockTimer: NodeJS.Timeout | undefined
 let mainWindow: BrowserWindow | null = null
 
-function isAppUrl(url: string): boolean {
-  return url.startsWith(rendererUrl)
-}
+const isAppUrl = (url: string): boolean => isRendererUrl(url, rendererUrl)
 
 /** Open a link in the user's browser, if it is an https page. */
 function openOutside(url: string): void {
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol === 'https:' && !parsed.username && !parsed.password) void shell.openExternal(parsed.toString())
-  } catch {
-    // not a URL; ignore
-  }
+  const safe = externalUrl(url)
+  if (safe) void shell.openExternal(safe)
 }
 
 /**
@@ -65,6 +67,10 @@ app.on('web-contents-created', (_event, contents) => {
     event.preventDefault()
     openOutside(url)
   })
+  // Subframes too (the CSP already allows none); the main frame is handled above.
+  contents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && !isAppUrl(event.url)) event.preventDefault()
+  })
   contents.on('will-redirect', (event, url) => {
     if (!isAppUrl(url)) event.preventDefault()
   })
@@ -72,14 +78,16 @@ app.on('web-contents-created', (_event, contents) => {
 })
 
 function createWindow(): BrowserWindow {
-  const isMac = process.platform === 'darwin'
+  const workAreas = [screen.getPrimaryDisplay(), ...screen.getAllDisplays()].map((d) => d.workArea)
+  const place = placeWindow(prefs?.windowState ?? null, workAreas)
   const window = new BrowserWindow({
-    width: 1240,
-    height: 800,
-    minWidth: 960,
-    minHeight: 640,
+    ...place.bounds,
+    minWidth: place.minWidth,
+    minHeight: place.minHeight,
+    // Shown once the first frame is painted, over the page's own background
+    // colour, so there's no white flash in dark mode.
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ffffff',
+    backgroundColor: backgroundFor(nativeTheme.shouldUseDarkColors),
     title: 'Goldfelty',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 16 },
@@ -91,9 +99,11 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       nodeIntegrationInWorker: false,
+      nodeIntegrationInSubFrames: false,
       webviewTag: false,
       webSecurity: true,
       allowRunningInsecureContent: false,
+      experimentalFeatures: false,
       navigateOnDragDrop: false,
       spellcheck: false,
       devTools: isDev,
@@ -101,10 +111,64 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  window.once('ready-to-show', () => window.show())
+  window.once('ready-to-show', () => {
+    if (place.maximized) window.maximize()
+    window.show()
+  })
+  rememberPlacement(window)
+  window.on('closed', () => {
+    if (mainWindow === window) mainWindow = null
+  })
   if (devServer) void window.loadURL(devServer)
   else void window.loadFile(rendererFile)
   return window
+}
+
+/** Save the window's size and position as they change, so it reopens there. */
+function rememberPlacement(window: BrowserWindow): void {
+  let timer: NodeJS.Timeout | undefined
+  const save = (): void => {
+    clearTimeout(timer)
+    timer = undefined
+    // Full screen and minimised aren't places to come back to; the last normal one stays.
+    if (!prefs || window.isDestroyed() || window.isFullScreen() || window.isMinimized()) return
+    const b = window.getNormalBounds()
+    prefs.setWindowState({
+      bounds: { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) },
+      maximized: window.isMaximized()
+    })
+  }
+  const later = (): void => {
+    clearTimeout(timer)
+    timer = setTimeout(save, 500)
+  }
+  window.on('resize', later)
+  window.on('move', later)
+  window.on('maximize', later)
+  window.on('unmaximize', later)
+  window.on('close', save)
+}
+
+/** Bring the main window to the front, opening it again if it was closed. */
+function showMainWindow(): BrowserWindow | null {
+  if (!app.isReady()) return null
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createWindow()
+    return mainWindow
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  if (!mainWindow.isVisible()) mainWindow.show()
+  mainWindow.focus()
+  return mainWindow
+}
+
+/** Press Cmd/Ctrl+key in the page, which handles its own shortcuts (and ignores them while locked). */
+function pressShortcut(key: string): void {
+  const window = showMainWindow()
+  if (!window || window.isDestroyed()) return
+  const modifiers: Array<'meta' | 'control'> = [isMac ? 'meta' : 'control']
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers })
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers })
 }
 
 function lockSession(): void {
@@ -131,74 +195,39 @@ function lockSession(): void {
 }
 
 function buildMenu(): void {
-  const isMac = process.platform === 'darwin'
-  const lockItem: Electron.MenuItemConstructorOptions = {
-    label: 'Lock Goldfelty',
-    accelerator: 'CmdOrCtrl+L',
-    click: () => runtime && lockApp(runtime)
-  }
-  const template: Electron.MenuItemConstructorOptions[] = [
-    ...(isMac
-      ? ([
-          {
-            label: app.name,
-            submenu: [
-              { role: 'about' },
-              { type: 'separator' },
-              lockItem,
-              { type: 'separator' },
-              { role: 'services' },
-              { type: 'separator' },
-              { role: 'hide' },
-              { role: 'hideOthers' },
-              { role: 'unhide' },
-              { type: 'separator' },
-              { role: 'quit' }
-            ]
-          }
-        ] as Electron.MenuItemConstructorOptions[])
-      : []),
-    { label: 'File', submenu: [...(isMac ? [] : [lockItem, { type: 'separator' } as const]), isMac ? { role: 'close' } : { role: 'quit' }] },
+  app.setAboutPanelOptions({
+    applicationName: app.name,
+    applicationVersion: app.getVersion(),
+    website: 'https://goldfelty.com'
+  })
+  const template = menuTemplate(
+    { isMac, isDev, appName: app.name },
     {
-      label: 'Edit',
-      submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }]
-    },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-        ...(isDev ? ([{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }] as Electron.MenuItemConstructorOptions[]) : [])
-      ]
-    },
-    { role: 'windowMenu' },
-    {
-      role: 'help',
-      submenu: [{ label: 'goldfelty.com', click: () => openOutside('https://goldfelty.com') }]
+      lock: () => runtime && lockApp(runtime),
+      shortcut: pressShortcut,
+      openUrl: openOutside
     }
-  ]
+  )
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 void app.whenReady().then(() => {
   const dataDir = app.getPath('userData')
-  const prefs = new Prefs(dataDir)
+  prefs = new Prefs(dataDir)
   const store = new Store(dataDir)
   const vault = new Vault(dataDir)
   // Browser wallets are reached through a small connector window, kept out of the way.
   const connections = new ConnectionManager(dataDir, async (url) => {
     await openConnector(url, screen.getPrimaryDisplay().workArea, (u) => shell.openExternal(u))
   })
+  const p = prefs
   const updater = new Updater({
     currentVersion: app.getVersion(),
     dataDir,
     install: detectThisInstall(app.isPackaged),
     arch: updateArch(app.runningUnderARM64Translation),
-    autoUpdate: () => prefs.autoUpdate,
-    setAutoUpdate: (on) => prefs.setAutoUpdate(on),
+    autoUpdate: () => p.autoUpdate,
+    setAutoUpdate: (on) => p.setAutoUpdate(on),
     quit: () => app.quit(),
     onChange: (status) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('updates:changed', status)
@@ -228,32 +257,38 @@ void app.whenReady().then(() => {
   nativeTheme.themeSource = prefs.theme
   lockSession()
   registerIpc(rt)
-  buildMenu()
   autoLockTimer = startAutoLock(rt)
-  updater.start()
 
   // Walking away from the computer locks Goldfelty too.
   powerMonitor.on('lock-screen', () => lockApp(rt))
   powerMonitor.on('suspend', () => lockApp(rt))
 
+  // Everything the page asks for on load is registered above, in this same
+  // tick, so the window can start loading now.
   mainWindow = createWindow()
-  mainWindow.on('closed', () => {
-    mainWindow = null
-  })
+  buildMenu()
 
-  onDeepLink(() => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
-  })
+  // Nothing that can wait runs before the window is on screen.
+  let deferred = false
+  const afterFirstPaint = (): void => {
+    if (deferred) return
+    deferred = true
+    setTimeout(() => updater.start(), 1500).unref()
+  }
+  mainWindow.once('ready-to-show', afterFirstPaint)
+  setTimeout(afterFirstPaint, 10_000).unref()
 
+  // A deep link or a second launch only brings Goldfelty forward.
+  onBringForward(() => showMainWindow())
+
+  // Clicking the Dock icon with no window open.
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createWindow()
-      mainWindow.on('closed', () => {
-        mainWindow = null
-      })
-    }
+    if (!mainWindow) showMainWindow()
+  })
+
+  // Keep the colour behind the page in step with the theme.
+  nativeTheme.on('updated', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(backgroundFor(nativeTheme.shouldUseDarkColors))
   })
 })
 

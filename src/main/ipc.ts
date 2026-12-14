@@ -32,6 +32,7 @@ import { WALLET_REGISTRY } from '../shared/walletRegistry.ts'
 import { canSign } from '../shared/types.ts'
 import { reportDue } from './sharing.ts'
 import { setTrezorPrompt } from './hardware/trezor.ts'
+import { isHardwarePath } from './hardware/index.ts'
 import { isEnsName, resolveEns } from './ens.ts'
 import { activityCsv, holdingsCsv } from './exporter.ts'
 import { addAlert, checkAlerts, removeAlert } from './alerts.ts'
@@ -602,7 +603,7 @@ export function registerIpc(runtime: Runtime): void {
       const v = (a ?? {}) as Record<string, unknown>
       const address = str(v.address, 64, 'address')
       const path = str(v.path, 40, 'path')
-      if (!isAddress(address) || !/^44'\/60'\/\d{1,4}'\/0\/\d{1,4}$/.test(path)) throw new InputError('That account isn’t valid.')
+      if (!isAddress(address) || !isHardwarePath(path)) throw new InputError('That account isn’t valid.')
       return { address, path }
     })
     if (!accounts.length) throw new InputError('Choose at least one account.')

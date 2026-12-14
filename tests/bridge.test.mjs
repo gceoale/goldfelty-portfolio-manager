@@ -217,3 +217,52 @@ test('stopping invalidates the session', async (t) => {
   assert.notEqual(bridge.origin, null)
   void origin
 })
+
+/** Whether this system has an IPv6 loopback at all. */
+async function hasIpv6Loopback() {
+  const { createServer } = await import('node:net')
+  return new Promise((resolve) => {
+    const probe = createServer()
+    probe.once('error', () => resolve(false))
+    probe.listen(0, '::1', () => probe.close(() => resolve(true)))
+  })
+}
+
+test('the port is held on ::1 too, so no other program can answer for localhost there', async (t) => {
+  if (!(await hasIpv6Loopback())) return t.skip('no IPv6 loopback here')
+  // Browsers try ::1 first for localhost. A program listening on [::1]:<port>
+  // would otherwise be handed the one-time link.
+  const bridge = await started(t)
+  const port = Number(new URL(bridge.origin).port)
+  const { createServer } = await import('node:net')
+  const squatter = createServer()
+  const error = await new Promise((resolve) => {
+    squatter.once('error', resolve)
+    squatter.listen(port, '::1', () => squatter.close(() => resolve(null)))
+  })
+  assert.equal(error?.code, 'EADDRINUSE')
+
+  // And the bridge itself answers there, with the same rules.
+  const viaV6 = await new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '::1', port, path: '/', headers: { host: `localhost:${port}` } }, (res) => {
+      let text = ''
+      res.on('data', (c) => (text += c))
+      res.on('end', () => resolve({ status: res.statusCode, text }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+  assert.equal(viaV6.status, 403)
+  assert.match(viaV6.text, /Open this page from the Goldfelty app/)
+})
+
+test('a JSON body that is not an object is answered, not left hanging', async (t) => {
+  const bridge = await started(t)
+  const cookie = await session(bridge)
+  for (const body of ['null', '[]', '7', '"x"']) {
+    const res = await http(bridge.origin, '/api/hello', { method: 'POST', headers: json(cookie), body })
+    assert.equal(res.status, 400, `body ${body}`)
+  }
+  // Still serving afterwards.
+  assert.equal((await http(bridge.origin, '/', { headers: { cookie } })).status, 200)
+})

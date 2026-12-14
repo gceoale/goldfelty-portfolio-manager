@@ -34,11 +34,20 @@ keeps new accounts on the user's computer, offering to link them later.
 ## Endpoints
 
     GET    /health
+    GET    /v1/health
     GET    /v1/accounts/username-available?username=alice
     POST   /v1/accounts               register, proved by a wallet signature
+    POST   /v1/accounts/delete        delete the account, proved by a wallet signature
     POST   /v1/reports                share a portfolio total (Bearer: account token)
     DELETE /v1/reports                stop sharing and delete it (Bearer: account token)
     GET    /v1/admin/stats            owner dashboard (Bearer: ADMIN_TOKEN)
+    GET    /v1/admin/accounts         owner search, ?q=&limit=&offset= (Bearer: ADMIN_TOKEN)
+    *      /v1/admin/social/...       social autopilot (Bearer: ADMIN_TOKEN), see src/social.js
+
+An unknown path is a 404; a known path with another method is a 405 with an
+`Allow` header.
+
+### Registering
 
 `POST /v1/accounts` takes `username`, `email`, `address`, `issuedAt` and
 `signature`. The signature is `personal_sign` over exactly:
@@ -55,13 +64,94 @@ a fresh one. Registrations older than ten minutes are refused, usernames must
 arrive lowercase (the signature covers the exact string), and an address that
 already has an account gets it back rather than an error.
 
-`POST /v1/reports` takes `{ value, currency, wallets }` and nothing else.
+`<address>` in the statement is always the EIP-55 checksummed form. The
+address field may be sent checksummed or all one case; a mixed-case address
+with a wrong checksum is refused.
+
+### Deleting an account
+
+`POST /v1/accounts/delete` takes `account`, `username`, `address`,
+`issuedAt`, `nonce` and `signature`, where:
+
+- `account` is the id registration returned (`gf_…`), and `username` the
+  account's current username;
+- `address` is the account's wallet address (checksummed in the statement,
+  as above);
+- `issuedAt` is an ISO timestamp like `2026-12-13T10:00:00.000Z`, from the
+  last ten minutes;
+- `nonce` is 16 to 128 characters of `A-Z a-z 0-9 _ -`, random for each
+  request (16 random bytes, base64url, is plenty).
+
+The signature is `personal_sign`, by the account's wallet, over exactly
+(lines joined with `\n`, one empty line before the last, no trailing newline):
+
+    Goldfelty account deletion
+    account: <account>
+    username: <username>
+    address: <address>
+    issued: <issuedAt>
+    nonce: <nonce>
+
+    Signing this deletes the account and everything goldfelty.com stores for it.
+
+On success it answers `200 { "deleted": true }`: the account, its reporting
+token and any shared total are deleted at once. A signed request can't be
+replayed: it expires after ten minutes, its nonce is recorded and refused a
+second time (`409 replayed`), and because it names the account id it can
+never delete a later account registered at the same address
+(`409 account_mismatch`). Other answers: `401 signature_mismatch`,
+`404 account_not_found`, `400` for anything malformed.
+
+### Sharing a total
+
+`POST /v1/reports` takes `{ value, currency, wallets }`. Other fields are
+ignored and never stored.
+
+### Searching (owner)
+
+`GET /v1/admin/accounts` matches `q` (up to 100 characters, any case) as a
+substring of username, email or address, and returns
+`{ total, offset, limit, accounts }`, largest shared totals first. `limit` is
+1 to 1000 (default 500), `offset` 0 to 1,000,000.
+
+## Requests and responses
+
+- Bodies must be `application/json`, a JSON object, and at most 4 KB (read as
+  a stream, so an undeclared length can't get past that). Unknown fields are
+  ignored everywhere.
+- Every error has the same shape. The top-level `message` is what the 1.3.0
+  app reads; `error.code` is stable for code to check:
+
+      { "message": "That username is taken.", "error": { "code": "username_taken", "message": "That username is taken." } }
+
+- Every response is `Cache-Control: no-store`, with `nosniff`,
+  `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `no-referrer`, HSTS and
+  a `default-src 'none'` CSP.
+- CORS: only `/v1/admin/...`, only for `https://goldfelty.com` (the owner
+  dashboards). The desktop app makes plain requests and needs none. Any
+  other preflight gets a 403.
 
 ## Limits
 
-Per IP address, stored only as a hash: 10 registrations an hour, 120 username
-checks a minute, 30 reports an hour, 60 admin requests a minute. Bodies over
-4 KB and anything that isn't JSON are refused.
+Counted in the D1 `rate_limits` table; IPs, addresses and account ids are
+stored only as SHA-256 hashes.
+
+| What | Per IP | Per account |
+|---|---|---|
+| Registration and sign-in (`POST /v1/accounts`) | 10 an hour | 10 an hour, per address |
+| Username checks | 120 a minute | |
+| Reports and stopping sharing | 30 an hour | 20 an hour |
+| Account deletion | 10 an hour | 5 an hour, per address |
+| Wrong admin tokens (stats, search and social) | 10 every 15 minutes, then even the right token waits | |
+| Admin requests with the right token | 300 every 15 minutes | |
+| Social dashboard and runner | 300 every 15 minutes | |
+
+Per-account limits count only after the caller has proved they hold the
+account (a valid signature or token), so nobody can use up someone else's.
+
+Nothing new needs setting up for these or for deletion: the deploy workflow
+applies `schema.sql` every time, which creates the `used_nonces` table
+alongside the others.
 
 ## Manual deploy
 
@@ -86,6 +176,9 @@ SQLite through a small D1 stand-in.
 ## Layout
 
     src/verify.js     personal_sign recovery and EIP-55 checksums
-    src/accounts.js   the logic, storage injected
+    src/http.js       responses, error shape, bodies, CORS
+    src/limits.js     rate limits and the admin token check
+    src/accounts.js   the routes and account logic, storage injected
+    src/social.js     the social autopilot's server side
     src/worker.js     Cloudflare entry point and the D1 queries
-    schema.sql        accounts, tokens, shared totals, rate limits
+    schema.sql        accounts, tokens, shared totals, rate limits, nonces

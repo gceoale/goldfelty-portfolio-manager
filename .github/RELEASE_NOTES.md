@@ -1,3 +1,47 @@
+## Goldfelty 1.4.0
+
+**Find anything fast.** Press Cmd+K (Ctrl+K on Windows and Linux) to jump to
+any screen, wallet or token. There's a full app menu, Settings is split into
+sections, every screen has been polished, and hidden wallets stay one click
+away in the sidebar. The window reopens where you left it, without a white
+flash.
+
+**More tokens, priced right.** About 150 more widely held tokens are found by
+themselves, including stETH, rETH, weETH, AAVE, PEPE, ENA and ONDO on Ethereum,
+cbBTC and AERO on Base, and GMX and PENDLE on Arbitrum. Polygon's POL was shown
+at about twice its value; it's now priced correctly. When CoinGecko has no
+price, Goldfelty asks DefiLlama. 16 more display currencies.
+
+**Steadier balances.** EVM balances are read in batches with fewer requests at
+once. Bitcoin, Solana, Tron and XRP switch to a backup endpoint when one is
+slow or busy, and wait politely when asked to. Solana Token-2022 tokens now
+show up.
+
+**Hardware wallets that explain themselves.** Plain messages when a Ledger or
+Trezor is locked, has the wrong app open, has blind signing off, or is busy in
+Ledger Live or Trezor Suite. A prompt nobody answers times out instead of
+hanging. Ledger finds both Ledger Live and legacy (MEW, MyCrypto) accounts, and
+says which is which. On Linux, the .deb and .rpm packages set up USB access for
+Ledger and Trezor.
+
+**WalletConnect and Frame.** WalletConnect sessions resume when the app starts
+and end cleanly when they expire; requests that get no answer time out with a
+note to check your phone. Frame reconnects by itself when it restarts.
+
+**Safer sends.** Bitcoin sends respect dust limits and sane fee rates, and never
+cost more than the review screen showed. Amounts no wallet could hold are
+refused. The lookalike-address warning now also catches Solana and other
+addresses that differ only in letter case.
+
+**Safer updates and storage.** Updates are checked against their checksums
+before anything is opened, interrupted downloads are cleaned up, and a release
+still uploading is simply tried again later. Your encrypted data is written
+safely in one step with a backup copy. The browser connector also guards its
+port on IPv6. On Windows, Goldfelty installs for your user without an admin
+prompt.
+
+If you have 1.2.0 or later, the app updates itself to this version.
+
 ## Goldfelty 1.3.0
 
 **125 networks.** Ethereum and 118 other EVM networks, from Base, Arbitrum and

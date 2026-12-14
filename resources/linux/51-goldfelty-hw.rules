@@ -1,0 +1,27 @@
+# Goldfelty Portfolio Manager: let the signed-in user reach hardware wallets
+# without root.
+#
+# The .deb and .rpm packages install this file to /etc/udev/rules.d/ for you.
+# With the AppImage or the tar.gz, install it yourself once. The file sits in
+# the app's resources/udev/ folder:
+#
+#   sudo cp 51-goldfelty-hw.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# then unplug the device and plug it back in.
+#
+# TAG+="uaccess" gives the user at the local seat access through an ACL. It
+# has to run before 73-seat-late.rules, hence the 51- prefix. MODE="0660"
+# keeps other accounts out.
+
+# Ledger, every model (vendor 2c97). The app opens it through hidraw.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="2c97", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="2c97", MODE="0660", TAG+="uaccess"
+
+# Trezor Model T, Safe 3 and Safe 5 (1209:53c1). The app opens it over USB.
+SUBSYSTEM=="usb", ATTR{idVendor}=="1209", ATTR{idProduct}=="53c1", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="53c1", MODE="0660", TAG+="uaccess"
+
+# Trezor One (534c:0001).
+SUBSYSTEM=="usb", ATTR{idVendor}=="534c", ATTR{idProduct}=="0001", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="534c", ATTRS{idProduct}=="0001", MODE="0660", TAG+="uaccess"

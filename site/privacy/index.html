@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'" />
 <title>Privacy Policy · Goldfelty</title>
-<meta name="description" content="What Goldfelty keeps on your computer, what it sends to goldfelty.com, and what it never collects." />
+<meta name="description" content="What Goldfelty keeps on your computer, every outside service the app talks to and exactly what each one receives, and what it never collects." />
 <link rel="canonical" href="https://goldfelty.com/privacy/" />
 <link rel="icon" href="/icon.png?v=2" />
 <link rel="stylesheet" href="/style.css" />
@@ -14,34 +14,146 @@
 <div class="wrap narrow">
   <header class="top">
     <a class="brand" href="/"><img class="mark" src="/mark.png" alt="" width="24" height="24" /> Goldfelty</a>
-    <nav><a href="/">Home</a><a href="/terms/">Terms</a></nav>
+    <nav><a href="/">Home</a><a href="/security/">Security</a><a href="/terms/">Terms</a></nav>
   </header>
 
   <article class="doc">
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated 25 October 2026</p>
+    <p class="updated">Last updated 13 December 2026</p>
+
+    <p>
+      Goldfelty is a desktop app. It reads your balances straight from public blockchain services, and only the
+      optional account involves goldfelty.com. This page lists every outside service the app talks to and exactly
+      what each one receives. Every one of them also sees your IP address, as with any request over the internet.
+    </p>
 
     <h2>On your computer</h2>
     <p>
-      The app stores your connected wallets’ addresses, labels, balances, history and settings on your computer,
-      encrypted with a key protected by your password. It never stores private keys or recovery phrases, because it
-      never has them.
+      Your wallets’ addresses, labels, balances, history, price alerts, settings (including any endpoints you’ve
+      added) and account details stay on your computer, in a store encrypted with AES-256-GCM. Its key is kept in a
+      vault sealed with your password. A small unencrypted file holds only what the lock screen needs: your theme,
+      the name it greets you by, whether setup is finished, the count of wrong passwords, and whether updates
+      install automatically.
+    </p>
+    <p>
+      Goldfelty never has your private keys or recovery phrases, so it can’t store or send them. Your Goldfelty
+      password isn’t stored or sent anywhere either.
     </p>
 
-    <h2>What we receive</h2>
+    <h2>No tracking</h2>
+    <p>
+      The app has no analytics, ads or crash reporting. The telemetry built into WalletConnect’s library is switched
+      off, and the fee rate is built into the app rather than fetched.
+    </p>
+
+    <h2>Ethereum and other EVM networks</h2>
+    <p>
+      Balances and tokens on Ethereum and the 100+ networks like it are read from public RPC endpoints:
+      for each network, providers such as PublicNode (<code>publicnode.com</code>), Ankr (<code>rpc.ankr.com</code>),
+      Cloudflare (<code>cloudflare-eth.com</code>), dRPC (<code>drpc.org</code>) and the network’s own endpoint.
+      If you add your own endpoint for a network in Settings, it’s asked first, and the built-in ones are used only
+      if it fails. When an endpoint is slow to answer, the same request also goes to the next one, so more than one
+      provider can see it.
+    </p>
+    <table>
+      <tr><th>When</th><th>What the network’s endpoints receive</th></tr>
+      <tr><td>Each refresh (every 60 seconds unless you change it)</td><td>The addresses of your wallets on the networks turned on for them, and the token contracts being checked.</td></tr>
+      <tr><td>Network scan: once a day after you unlock, when you add or connect a wallet, or when you choose Scan</td><td>Every EVM wallet address you’ve added, including watch-only ones, goes to the endpoints of every EVM network the app supports, to find which networks you use.</td></tr>
+      <tr><td>You type an ENS name (like name.eth)</td><td>The name, sent to Ethereum’s endpoints to look up its address.</td></tr>
+      <tr><td>You send</td><td>Your address, the recipient, the amount and the transaction, to estimate fees and, when the app sends it rather than your wallet (Ledger and Trezor), the signed transaction, then the transaction’s id to check it went through. Browser and phone wallets send it through their own services.</td></tr>
+    </table>
+
+    <h2>Bitcoin, Litecoin, Dogecoin, Solana, Tron and XRP</h2>
+    <table>
+      <tr><th>Network</th><th>Services</th></tr>
+      <tr><td>Bitcoin</td><td><code>mempool.space</code>, then <code>blockstream.info</code></td></tr>
+      <tr><td>Litecoin</td><td><code>litecoinspace.org</code></td></tr>
+      <tr><td>Dogecoin</td><td>Blockchair (<code>api.blockchair.com</code>)</td></tr>
+      <tr><td>Solana</td><td><code>api.mainnet-beta.solana.com</code>, then <code>solana-rpc.publicnode.com</code></td></tr>
+      <tr><td>Tron</td><td>TronGrid (<code>api.trongrid.io</code>)</td></tr>
+      <tr><td>XRP Ledger</td><td><code>xrplcluster.com</code>, then <code>s1.ripple.com</code></td></tr>
+    </table>
+    <p>
+      Each receives your addresses on that network when balances are read. When you send, it also receives the
+      recipient, the amount, the coins being spent and the signed transaction to broadcast; on Tron the transfer is
+      built there too. Your own endpoint, if you add one, is asked first.
+    </p>
+
+    <h2>Prices</h2>
+    <ul>
+      <li>
+        <strong>CoinGecko</strong> (<code>api.coingecko.com</code>) receives the ids of the coins and tokens being
+        priced and your display currency, and now and then is asked for its currency exchange rates. Never your
+        addresses or amounts. You can choose a different price source in Settings.
+      </li>
+      <li>
+        <strong>DefiLlama</strong> (<code>coins.llama.fi</code>) receives the same coin ids, priced in US dollars,
+        only when CoinGecko can’t be reached and you’re using the built-in CoinGecko source. If you chose your own
+        price source, requests never go here.
+      </li>
+    </ul>
+
+    <h2>Wallet connections</h2>
+    <ul>
+      <li>
+        <strong>Browser wallets</strong> connect through a page the app serves from your own computer
+        (<code>localhost</code>) and opens in your browser. Nothing passes through a Goldfelty server. Wallet
+        extensions running in that page may contact their own services, under their own policies.
+      </li>
+      <li><strong>Frame</strong> is reached over a connection to the Frame app on your computer.</li>
+      <li>
+        <strong>WalletConnect</strong> (phone wallets) uses WalletConnect’s relay, <code>relay.walletconnect.org</code>.
+        It receives the messages between the app and your phone, encrypted so the relay can’t read them; which
+        channels to deliver them on; Goldfelty’s project ID, which identifies the app rather than you; a random ID
+        made on your computer; and the library’s version and your operating system. The app connects to it only while
+        you have a WalletConnect pairing or session.
+      </li>
+      <li>
+        <strong>Ledger</strong> is reached over USB. When you send a token from a Ledger, Ledger’s library downloads
+        Ledger’s signed token list for that network from <code>cdn.live.ledger.com</code>, so the device can show the
+        token’s name. The request names the network, not your address or the transfer.
+      </li>
+      <li>
+        <strong>Trezor</strong> is reached through Trezor’s own Connect library, which runs inside the app and talks to
+        the device over USB, or through Trezor Bridge if it’s running on your computer. When it starts, it fetches
+        Trezor’s signed firmware release list from <code>data.trezor.io</code>, and it may look up the release for
+        your device’s model and firmware version there. When you sign, it downloads Trezor’s definition for the
+        network and, for a token, for the token’s contract, which reveals those but not your address.
+      </li>
+    </ul>
+
+    <h2>goldfelty.com</h2>
+    <p>
+      goldfelty.com is hosted on GitHub Pages, and its account service (<code>api.goldfelty.com</code>) on Cloudflare.
+    </p>
     <table>
       <tr><th>When</th><th>What goldfelty.com receives</th></tr>
-      <tr><td>Always</td><td>Nothing. The app has no analytics or crash reporting, and the fee rate is built in rather than fetched. (Version 1.1 asked goldfelty.com/fees.json for the rate.)</td></tr>
-      <tr><td>You create an account</td><td>Your username, email address, one wallet address and a signature from that wallet proving you control it.</td></tr>
-      <tr><td>You turn on “Share my portfolio total”</td><td>Your total portfolio value, its currency and how many wallets it spans, at most every six hours. Never individual addresses or holdings.</td></tr>
+      <tr><td>Always</td><td>Nothing. You can use the app without an account.</td></tr>
+      <tr><td>You open the account screen or sign up</td><td>A check that the service is up, carrying no data.</td></tr>
+      <tr><td>You check whether a username is free</td><td>That username.</td></tr>
+      <tr><td>You create an account</td><td>Your username, email address, one wallet address, the time, and a signature from that wallet proving you control it.</td></tr>
+      <tr><td>You turn on “Share my portfolio total”</td><td>Your total portfolio value rounded to the cent, its currency and how many wallets it spans, at most every six hours. Never individual addresses or holdings.</td></tr>
       <tr><td>Any request to the account service</td><td>Your IP address, kept only as a one-way hash in short-lived rate-limit counters that are regularly deleted.</td></tr>
     </table>
+
+    <h2>Updates</h2>
+    <p>
+      About 30 seconds after launch, then every six hours, the app asks GitHub (<code>api.github.com</code>) for
+      Goldfelty’s latest releases. Updates download from <code>github.com</code>, which hands the file over from
+      GitHub’s download servers. These requests carry nothing about you beyond your IP address. You can turn off
+      automatic installs in Settings; the check itself still runs.
+    </p>
+
+    <h2>Links you open</h2>
+    <p>
+      Block explorer and help links open in your own browser, and the site you visit sees that visit.
+    </p>
 
     <h2>How we use it</h2>
     <p>
       Account details reserve your username and let us contact you about your account. Shared totals let the Owner see
       how much value Goldfelty’s users manage, in aggregate and per account. We don’t sell any of it, and we don’t
-      share it except with the hosting providers below or where the law requires.
+      share it except with the hosting providers above or where the law requires.
     </p>
 
     <h2>Fees are public</h2>
@@ -50,28 +162,18 @@
       address sending to the Owner’s fee address.
     </p>
 
-    <h2>Services involved</h2>
-    <p>
-      goldfelty.com is hosted on GitHub Pages and its account service on Cloudflare. The app also contacts public
-      blockchain services to read balances and send transfers: RPC providers for Ethereum-family networks;
-      mempool.space and Blockstream for Bitcoin; litecoinspace.org for Litecoin; Blockchair for Dogecoin; Solana’s
-      public RPC and PublicNode for Solana; TronGrid for Tron; and the XRP Ledger’s public servers. It contacts
-      CoinGecko for prices, WalletConnect if you connect a phone wallet, and GitHub, a little after launch and then
-      every six hours, to check for and download updates (which carries nothing about you beyond your IP address). Each of those sees your IP address and
-      the addresses the app asks about. You can point the app at your own node or API in Settings.
-    </p>
-
     <h2>Your choices</h2>
     <ul>
       <li>Turn sharing off in Settings. That deletes the total we hold, straight away.</li>
       <li>Ask for your account and everything linked to it to be deleted at <a href="mailto:support@goldfelty.com">support@goldfelty.com</a>.</li>
       <li>Use the app without an account at all.</li>
+      <li>Point the app at your own node, API or price source in Settings.</li>
     </ul>
   </article>
 
   <footer>
     <span>© 2026 Goldfelty</span>
-    <span><a href="/">Home</a> · <a href="/terms/">Terms</a></span>
+    <span><a href="/">Home</a> · <a href="/security/">Security</a> · <a href="/terms/">Terms</a></span>
   </footer>
 </div>
 </body>

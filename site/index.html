@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'" />
 <meta name="referrer" content="strict-origin-when-cross-origin" />
-<title>Goldfelty: Free Crypto Portfolio Tracker for Every Wallet</title>
-<meta name="description" content="Free desktop crypto portfolio tracker for Mac, Windows and Linux. See MetaMask, Phantom, Ledger and 30+ wallets in one place. Your keys never leave your wallets." />
+<title>Goldfelty: one crypto portfolio for the wallets you already use</title>
+<meta name="description" content="A desktop crypto portfolio tracker for Mac, Windows and Linux. See MetaMask, Phantom, Ledger and the other wallets you already use in one place, on 125 networks. It never holds your keys." />
 <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
 <link rel="canonical" href="https://goldfelty.com/" />
@@ -14,7 +14,7 @@
 <meta property="og:site_name" content="Goldfelty" />
 <meta property="og:locale" content="en_US" />
 <meta property="og:title" content="Goldfelty: manage crypto, better" />
-<meta property="og:description" content="A free desktop portfolio tracker for every crypto wallet you use, on Mac, Windows and Linux. Your keys never leave your wallets." />
+<meta property="og:description" content="One portfolio for the wallets you already use, on Mac, Windows and Linux. Free to download. It never holds your keys." />
 <meta property="og:url" content="https://goldfelty.com/" />
 <meta property="og:image" content="https://goldfelty.com/og-image.png" />
 <meta property="og:image:width" content="1200" />
@@ -22,8 +22,9 @@
 <meta property="og:image:alt" content="Goldfelty: Manage crypto, better. A free desktop portfolio tracker for every wallet you use." />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Goldfelty: manage crypto, better" />
-<meta name="twitter:description" content="A free desktop portfolio tracker for every crypto wallet you use. Your keys never leave your wallets." />
+<meta name="twitter:description" content="One portfolio for the wallets you already use. It never holds your keys." />
 <meta name="twitter:image" content="https://goldfelty.com/og-image.png" />
+<meta name="twitter:image:alt" content="Goldfelty: Manage crypto, better. A free desktop portfolio tracker for every wallet you use." />
 <link rel="icon" href="/icon.png?v=2" />
 <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 <link rel="manifest" href="/site.webmanifest" />
@@ -52,17 +53,18 @@
     },
     {
       "@type": "SoftwareApplication",
+      "@id": "https://goldfelty.com/#app",
       "name": "Goldfelty Portfolio Manager",
       "alternateName": "Goldfelty",
       "applicationCategory": "FinanceApplication",
       "operatingSystem": "macOS, Windows, Linux",
-      "softwareVersion": "1.3.0",
       "url": "https://goldfelty.com/",
       "downloadUrl": "https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "image": "https://goldfelty.com/icon-512.png",
       "screenshot": "https://goldfelty.com/screenshot.png",
-      "description": "A free desktop crypto portfolio tracker for the wallets you already use. Connects MetaMask, Phantom, Rabby, UniSat and 30 more on 125 networks including Ethereum, Bitcoin, Solana and Tron, without ever holding your keys.",
-      "featureList": "Track every wallet in one view; 125 networks: Ethereum, Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Linea, zkSync, Scroll, Mantle, Sonic, HyperEVM and 100+ more EVM networks, plus Bitcoin, Solana and Tron; Litecoin, Dogecoin and XRP balances; send and receive from your own wallets; encrypted local storage; automatic, checksum-verified updates",
+      "description": "A desktop crypto portfolio tracker for the wallets you already use. Connects MetaMask, Phantom, Rabby, UniSat and other browser wallets, Ledger and Trezor over USB, Frame and WalletConnect, on 125 networks including Ethereum, Bitcoin, Solana and Tron, without ever holding your keys.",
+      "featureList": "One view of every wallet; 125 networks: 119 EVM networks plus Bitcoin, Litecoin, Dogecoin, Solana, Tron and XRP Ledger; automatic network scan; send and receive from your own wallets; Ledger and Trezor over USB; tracking any address or ENS name; price alerts; CSV export; 22 display currencies; encrypted local storage and lock screen",
       "isAccessibleForFree": true,
       "publisher": { "@id": "https://goldfelty.com/#org" },
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
@@ -72,32 +74,42 @@
 </script>
 </head>
 <body class="home">
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
   <div class="wrap top-inner">
     <a class="brand" href="/"><img class="mark" src="/mark.png" alt="" width="24" height="24" /> Goldfelty</a>
-    <nav>
+    <nav aria-label="Main">
+      <a href="#how">How it works</a>
       <a href="#features">Features</a>
-      <a href="#wallets">Wallets</a>
       <a href="#pricing">Pricing</a>
-      <a class="btn small" href="#download">Download</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn small" href="/download/">Download</a>
     </nav>
   </div>
 </header>
 
-<main>
-  <section class="hero">
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
     <div class="wrap">
-      <p class="eyebrow"><span class="dot"></span>New in 1.2: Bitcoin, Solana and Tron</p>
-      <h1 class="display">Manage crypto, <em>better</em>.</h1>
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span><a href="/changelog/">New in 1.3: Ledger and Trezor over USB, price alerts, CSV export</a></p>
+      <h1 id="hero-title" class="display hero-title">One portfolio for the wallets you <em>already use</em>.</h1>
       <p class="lede">
-        A crypto portfolio tracker for every wallet you use, in one calm desktop app. See what you hold and what
-        it’s worth, then send from whichever wallet you choose. Your keys never leave your wallets.
+        Goldfelty is a desktop app for Mac, Windows and Linux. It shows what all your wallets hold, on 125 networks,
+        and sends from whichever one you choose. It never holds your keys.
       </p>
-      <div class="actions">
-        <a class="btn big" data-primary href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Download Goldfelty</a>
-        <a class="btn big ghost" href="#features">See how it works</a>
+      <div class="get" id="get">
+        <div class="actions">
+          <a class="btn big" data-dl="primary" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Download Goldfelty</a>
+          <a class="btn big ghost" data-dl="second" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest" hidden>Download for Mac with Intel</a>
+          <a class="btn big ghost" href="/download/">All downloads</a>
+        </div>
+        <p class="meta" data-dl-note>For macOS, Windows and Linux. Open source.</p>
+        <p class="meta hint" data-dl-hint hidden>Not sure which Mac you have? Open the Apple menu, then About This Mac: “Chip” means Apple silicon, “Processor” means Intel.</p>
+        <p class="meta">
+          Free to download and to track your wallets. Sends carry a fee of at most <span data-fee-max>0.5%</span>, shown
+          before you approve. <a href="#pricing">Pricing</a>
+        </p>
       </div>
-      <p class="meta" data-platform-note>Free for macOS, Windows and Linux</p>
     </div>
     <div class="wrap wide">
       <figure class="window">
@@ -114,14 +126,41 @@
     <div class="wrap">
       <p>Works with the wallets you already have</p>
       <ul>
-        <li>MetaMask</li><li>Phantom</li><li>Rabby</li><li>Coinbase Wallet</li><li>OKX</li><li>UniSat</li><li>Xverse</li><li>TronLink</li><li>Ledger</li><li>Trezor</li><li class="more"><a href="#wallets">and 30 more</a></li>
+        <li>MetaMask</li><li>Phantom</li><li>Rabby</li><li>Coinbase Wallet</li><li>OKX</li><li>UniSat</li><li>Xverse</li><li>TronLink</li><li>Ledger</li><li>Trezor</li><li class="more"><a href="#wallets">and more</a></li>
       </ul>
     </div>
   </section>
 
-  <section id="features" class="block">
+  <section id="how" class="block" aria-labelledby="how-title">
     <div class="wrap">
-      <h2 class="section-title">Everything in one place. <em>Nothing</em> handed over.</h2>
+      <h2 id="how-title" class="section-title">How it works.</h2>
+      <ol class="steps">
+        <li>
+          <span class="num" aria-hidden="true">1</span>
+          <h3>Install</h3>
+          <p>Download Goldfelty for your computer and choose a password. It encrypts everything the app keeps.</p>
+        </li>
+        <li>
+          <span class="num" aria-hidden="true">2</span>
+          <h3>Connect your wallets</h3>
+          <p>
+            Browser extensions like MetaMask and Phantom connect through a connector page Goldfelty opens in your own
+            browser, with no relay in between. Phone wallets connect with WalletConnect, desktop wallets through
+            Frame, and Ledger or Trezor over USB. Or just track an address or ENS name.
+          </p>
+        </li>
+        <li>
+          <span class="num" aria-hidden="true">3</span>
+          <h3>See it all, and send</h3>
+          <p>Your portfolio appears across every network at once. Send from the wallet you choose; you approve each send in that wallet.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="features" class="block soft" aria-labelledby="features-title">
+    <div class="wrap">
+      <h2 id="features-title" class="section-title">Everything in one place. <em>Nothing</em> handed over.</h2>
       <div class="features">
         <article>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
@@ -130,60 +169,56 @@
         </article>
         <article>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>
-          <h3>Your keys stay yours</h3>
-          <p>Goldfelty never creates a wallet or sees a key. Every transfer is approved in the wallet you already trust.</p>
-        </article>
-        <article>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-          <h3>Send from the right place</h3>
-          <p>When several wallets hold a token, you choose which one sends it. The network is switched and checked first.</p>
-        </article>
-        <article>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></svg>
-          <h3>Checked twice</h3>
-          <p>Lookalike addresses are flagged, and what your wallet signs is checked against what you reviewed.</p>
+          <h3>Never holds your keys</h3>
+          <p>Goldfelty never creates a wallet or asks for a recovery phrase. Every send is approved in your own wallet, or on your Ledger or Trezor.</p>
         </article>
         <article>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c2.5 2.5 2.5 13.5 0 16M12 4c-2.5 2.5-2.5 13.5 0 16" /></svg>
-          <h3>125 networks</h3>
-          <p>Ethereum and 118 other EVM networks, from Base and Arbitrum to Linea, Sonic and HyperEVM, plus Bitcoin, Solana and Tron. Goldfelty finds the ones your wallets use by itself.</p>
+          <h3>Finds your networks</h3>
+          <p>When you add a wallet, Goldfelty checks every EVM network for balances and turns on the ones you use. It checks again once a day.</p>
         </article>
         <article>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7" /><path d="M20 4v5h-5" /></svg>
-          <h3>Keeps itself current</h3>
-          <p>Updates arrive in the same form you installed, checked against the release’s checksums before they install.</p>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></svg>
+          <h3>Price alerts</h3>
+          <p>Get a desktop notification when an asset goes above or below a price you set.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z" /><path d="M14 3v5h5M10 13h6M10 17h6" /></svg>
+          <h3>CSV export</h3>
+          <p>Export your holdings, and the transfers you sent through Goldfelty, for spreadsheets and tax tools.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.6 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5V8M12 16v1.5" /></svg>
+          <h3>Your currency, your view</h3>
+          <p>Show values in any of <span data-count="currencies">22</span> currencies, and hide small balances to keep the list short.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 2.5" /></svg>
+          <h3>Locks itself</h3>
+          <p>What the app keeps is encrypted with your password, and it locks after you step away: 10 minutes by default, or the time you choose.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg>
+          <h3><kbd>⌘K</kbd> or <kbd>Ctrl+K</kbd></h3>
+          <p>Jump to any page, wallet or asset from the keyboard, or start a send or receive.</p>
+        </article>
+        <article>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></svg>
+          <h3>Checked before you sign</h3>
+          <p>Lookalike addresses are flagged, and what your wallet signs is checked against what you reviewed.</p>
         </article>
       </div>
     </div>
   </section>
 
-  <section class="block soft">
+  <section id="wallets" class="block" aria-labelledby="wallets-title">
     <div class="wrap">
-      <h2 class="section-title">Up and running in a minute.</h2>
-      <ol class="steps">
-        <li>
-          <span class="num">1</span>
-          <h3>Install</h3>
-          <p>Download Goldfelty for your computer and pick a password. It encrypts everything the app keeps.</p>
-        </li>
-        <li>
-          <span class="num">2</span>
-          <h3>Connect</h3>
-          <p>Choose your wallets. Browser wallets connect through a small window Goldfelty manages on your own computer, with no relay in between. Ledger and Trezor plug straight in over USB.</p>
-        </li>
-        <li>
-          <span class="num">3</span>
-          <h3>See it all</h3>
-          <p>Your portfolio appears, on every network at once. Send and receive from the same screen.</p>
-        </li>
-      </ol>
-    </div>
-  </section>
-
-  <section id="wallets" class="block">
-    <div class="wrap">
-      <h2 class="section-title">Wallets and networks.</h2>
-      <p class="muted center">Any browser wallet that announces itself the standard way works too. Ledger and Trezor plug in over USB, GridPlus connects through Frame, and phone wallets through WalletConnect.</p>
+      <h2 id="wallets-title" class="section-title">Wallets and networks.</h2>
+      <p class="muted center intro">
+        <span data-count="networks">125</span> networks: <span data-count="evm">119</span> EVM networks, from Ethereum,
+        Base and Arbitrum to Linea, Sonic and HyperEVM (the Sepolia testnet among them), plus Bitcoin, Litecoin,
+        Dogecoin, Solana, Tron and XRP Ledger.
+      </p>
       <h3 class="list-title">Networks</h3>
       <ul class="chips">
         <li><span class="chain" data-c="eth"></span>Ethereum</li><li><span class="chain" data-c="base"></span>Base</li>
@@ -194,16 +229,24 @@
         <li class="dim"><span class="chain" data-c="ltc"></span>Litecoin</li><li class="dim"><span class="chain" data-c="doge"></span>Dogecoin</li>
         <li class="dim"><span class="chain" data-c="xrp"></span>XRP Ledger</li>
       </ul>
-      <p class="note center">Litecoin, Dogecoin and XRP are balances only: their wallets don’t let other apps ask them to sign.</p>
-      <h3 class="list-title">Browser wallets</h3>
-      <ul class="chips">
+      <p class="note center">
+        Litecoin, Dogecoin and XRP are balances only: their wallets don’t let other apps ask them to sign.
+        <a href="/networks/">See all <span data-count="networks">125</span> networks</a>
+      </p>
+      <h3 class="list-title"><span data-count="browser-wallets">37</span> browser wallets</h3>
+      <ul class="chips" data-list="browser-wallets">
         <li>MetaMask</li><li>Rabby</li><li>Coinbase Wallet</li><li>Phantom</li><li>Brave Wallet</li><li>Trust Wallet</li>
         <li>OKX Wallet</li><li>Rainbow</li><li>Zerion</li><li>Frame Companion</li><li>Taho</li><li>Enkrypt</li>
         <li>Exodus Web3 Wallet</li><li>Backpack</li><li>Bitget Wallet</li><li>Uniswap Extension</li><li>Core</li><li>Talisman</li>
         <li>SubWallet</li><li>Ronin Wallet</li><li>TokenPocket</li><li>Coin98</li><li>SafePal</li><li>Ctrl</li>
         <li>OneKey</li><li>Magic Eden</li><li>Wigwam</li><li>Fordefi</li><li>Ambire</li>
-        <li>Gate Wallet</li><li>Opera Wallet</li><li>Crypto.com Onchain</li><li>Solflare</li><li>UniSat</li><li>Xverse</li>
-        <li>Leather</li><li>TronLink</li>
+        <li>Gate Wallet</li><li>Opera Wallet</li><li>Solflare</li><li>UniSat</li><li>Xverse</li>
+        <li>Leather</li><li>TronLink</li><li>Crypto.com Onchain</li>
+      </ul>
+      <p class="note center">Any other browser wallet that announces itself the standard way (EIP-6963) works too.</p>
+      <h3 class="list-title">And beyond the browser</h3>
+      <ul class="chips">
+        <li>Ledger over USB</li><li>Trezor over USB</li><li>Frame, and GridPlus through it</li><li>Phone wallets through WalletConnect</li><li>Any address or ENS name, tracked</li>
       </ul>
       <p class="note center">
         Some wallet apps, Exodus among them, don’t let other apps connect at all. Goldfelty can still track their
@@ -212,144 +255,93 @@
     </div>
   </section>
 
-  <section id="pricing" class="block soft">
+  <section id="pricing" class="block soft" aria-labelledby="pricing-title">
     <div class="wrap">
-      <h2 class="section-title">Free to use. <em>Simple</em> when you send.</h2>
+      <h2 id="pricing-title" class="section-title">Free to look. <em>Clear</em> when you send.</h2>
       <div class="pricing">
         <div class="plan">
+          <h3 class="plan-name">Seeing your portfolio</h3>
           <p class="price">Free</p>
-          <p class="muted">Everything you need to see your portfolio.</p>
           <ul class="ticks">
             <li>Every wallet and network in one view</li>
-            <li>Tracking addresses from any wallet</li>
-            <li>Receiving, history and charts</li>
+            <li>Tracking any address or ENS name</li>
+            <li>Receiving, history, charts, price alerts and CSV export</li>
             <li>No account needed, no ads, no analytics</li>
           </ul>
         </div>
         <div class="plan accent">
+          <h3 class="plan-name">Sending through Goldfelty</h3>
           <p class="price">0.5% <span class="price-to">→ 0.3%</span></p>
-          <p class="muted">Only when you send through Goldfelty. Never more than $150 a send.</p>
+          <p class="muted">The fee is <span data-fee-schedule>0.5% of the first $10,000, 0.3% above that, and never more than $150 per send</span>.</p>
           <ul class="ticks">
-            <li>0.5% of the first $10,000, 0.3% above it, capped at $150</li>
-            <li>Built into the app. No server can raise it.</li>
-            <li>Shown before you send, approved once in your wallet where it can</li>
-            <li>Sending from your wallet directly stays free</li>
+            <li>Worked out from the send’s value in US dollars, like tax brackets. If Goldfelty can’t price a token, there’s no fee on it.</li>
+            <li>Shown on the review screen before you approve it in your wallet. You never pay more than you reviewed.</li>
+            <li>Paid in the same token, on top of what the recipient gets. Network fees (gas) are separate.</li>
+            <li>Fixed in the app: nothing outside it can raise it. Test networks are free.</li>
           </ul>
-          <p class="note"><a href="/terms/">Read the Terms</a></p>
         </div>
+      </div>
+      <div class="examples">
+        <table>
+          <caption>What a send costs</caption>
+          <thead><tr><th scope="col">Value of the send</th><th scope="col" class="num">Fee</th><th scope="col" class="num">Effective rate</th></tr></thead>
+          <tbody>
+            <tr data-fee-example="100"><td>$100</td><td class="num">$0.50</td><td class="num">0.5%</td></tr>
+            <tr data-fee-example="1000"><td>$1,000</td><td class="num">$5</td><td class="num">0.5%</td></tr>
+            <tr data-fee-example="10000"><td>$10,000</td><td class="num">$50</td><td class="num">0.5%</td></tr>
+            <tr data-fee-example="25000"><td>$25,000</td><td class="num">$95</td><td class="num">0.38%</td></tr>
+            <tr data-fee-example="100000"><td>$100,000</td><td class="num">$150</td><td class="num">0.15%</td></tr>
+          </tbody>
+        </table>
+        <p class="note center">Sending from your wallet directly, outside Goldfelty, stays free. The <a href="/terms/">Terms</a> set out the fee in full.</p>
       </div>
     </div>
   </section>
 
-  <section id="download" class="block">
+  <section id="faq" class="block" aria-labelledby="faq-title">
     <div class="wrap">
-      <h2 class="section-title">Download Goldfelty.</h2>
-      <div class="platforms">
-        <div class="platform">
-          <h3>macOS</h3>
-          <p class="muted">Apple silicon and Intel</p>
-          <div class="links">
-            <a class="btn" data-asset="-arm64\.dmg$" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Apple silicon</a>
-            <a class="btn ghost" data-asset="-x64\.dmg$" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Intel</a>
-          </div>
-        </div>
-        <div class="platform">
-          <h3>Windows</h3>
-          <p class="muted">Installer or portable</p>
-          <div class="links">
-            <a class="btn" data-asset="-x64-setup\.exe$" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Installer</a>
-            <a class="btn ghost" data-asset="-arm64-setup\.exe$" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">ARM</a>
-          </div>
-        </div>
-        <div class="platform">
-          <h3>Linux</h3>
-          <p class="muted">AppImage, deb, rpm, tar.gz</p>
-          <div class="links">
-            <a class="btn" data-asset="-x86_64\.AppImage$" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">AppImage</a>
-            <a class="btn ghost" data-asset="_amd64\.deb$" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">.deb</a>
-          </div>
-        </div>
-      </div>
-      <p class="note center"><a href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Every build and architecture</a></p>
-      <details class="verify">
-        <summary>Checking a download, and first launch</summary>
-        <p>
-          Downloads come straight from GitHub Releases. Each file is listed in <code>SHA256SUMS.txt</code> and carries a
-          build provenance attestation, a signed public record of the exact build that made it. Check one with
-          <code>gh attestation verify &lt;file&gt; --repo gceoale/goldfelty-portfolio-manager</code>.
-        </p>
-        <p>
-          Builds aren’t signed by Apple or Microsoft yet, so your computer may warn you the first time you open
-          Goldfelty. <a href="/security/">Is Goldfelty safe?</a> explains why, how to check a download, and how to open it.
-        </p>
-      </details>
-    </div>
-  </section>
-
-  <section id="faq" class="block soft">
-    <div class="wrap">
-      <h2 class="section-title">Questions, <em>answered</em>.</h2>
+      <h2 id="faq-title" class="section-title">Questions, <em>answered</em>.</h2>
       <div class="faq">
         <details>
-          <summary>Is Goldfelty legit and safe?</summary>
+          <summary>Is Goldfelty a wallet? Can it see my keys?</summary>
           <p>
-            Yes. Goldfelty is an open-source portfolio tracker, not a wallet. It never asks for your recovery phrase or
-            private keys, never asks you to approve token spending, and can’t move funds without your own wallet asking
-            you first. Every download is built from the public source code on GitHub and can be verified.
+            No. Goldfelty never creates a wallet and never asks for a recovery phrase or private key, because it never
+            needs one. It reads your addresses, and every transfer is approved in your own wallet, such as MetaMask,
+            Phantom or your Ledger. It never asks you to approve token spending.
             <a href="/security/">Is Goldfelty safe?</a> covers the details.
           </p>
         </details>
         <details>
-          <summary>What is Goldfelty?</summary>
+          <summary>Which wallets work with it?</summary>
           <p>
-            Goldfelty is a free crypto portfolio tracker for your desktop. It connects the wallets you already use and
-            shows your total balance, its history and every holding across all your wallets and networks in one place.
-            You can also send and receive from those wallets without switching apps.
+            <span data-count="browser-wallets">37</span> browser wallets, including MetaMask, Phantom, Rabby, Coinbase
+            Wallet, OKX, Trust Wallet, Solflare, UniSat, Xverse, Leather and TronLink, plus any other that announces
+            itself the standard way. Ledger and Trezor plug in over USB, Frame (and GridPlus through it) connects
+            directly, and phone wallets connect through WalletConnect. Wallets that don’t let other apps connect, like
+            Exodus, can still be tracked by address.
           </p>
         </details>
         <details>
-          <summary>Is Goldfelty a wallet? Can it see my private keys?</summary>
+          <summary>Which networks does it support?</summary>
           <p>
-            No. Goldfelty never creates a wallet and never asks for a recovery phrase or private key, because it never
-            needs one. It reads your addresses, and every transfer is approved in your own wallet, such as MetaMask,
-            Phantom or your Ledger.
-          </p>
-        </details>
-        <details>
-          <summary>Which wallets and networks does it support?</summary>
-          <p>
-            Over 35 browser wallets, including MetaMask, Phantom, Rabby, Coinbase Wallet, OKX, Trust Wallet, Solflare,
-            UniSat, Xverse, Leather and TronLink. Ledger and Trezor hardware wallets plug straight in over USB, GridPlus connects through Frame, and
-            phone wallets through WalletConnect. You can send on 122 networks: Ethereum and 118 other EVM networks such as
-            Base, Arbitrum, Optimism, Polygon, BNB Chain, Avalanche, Linea, zkSync, Scroll and Sonic, plus Bitcoin,
-            Solana and Tron. Litecoin, Dogecoin and XRP balances count too.
-          </p>
-        </details>
-        <details>
-          <summary>Can I track a wallet that won’t connect, like Exodus?</summary>
-          <p>
-            Yes. Add its addresses and Goldfelty tracks the balances so they count in your total. You send from that
-            wallet itself.
+            <span data-count="networks">125</span>: Ethereum and the other EVM networks, from Base, Arbitrum and
+            Optimism to Linea, zkSync, Scroll and Sonic, plus Bitcoin, Solana and Tron. You can send on
+            <span data-count="sendable">122</span> of them; Litecoin, Dogecoin and XRP balances count too.
+            <a href="/networks/">See the full list</a>.
           </p>
         </details>
         <details>
           <summary>How much does Goldfelty cost?</summary>
           <p>
-            Downloading and using Goldfelty is free: tracking, charts, history and receiving cost nothing, and there are
-            no ads or subscriptions. A fee applies only to tokens you send through Goldfelty: 0.5% of the first $10,000,
-            0.3% above that, and never more than $150 on one send. It’s shown before you confirm. Sending from your
-            wallet directly stays free.
+            Downloading Goldfelty and tracking your wallets is free: balances, charts, history, alerts, export and
+            receiving cost nothing, and there are no ads or subscriptions. Sends through Goldfelty carry a fee of
+            <span data-fee-schedule>0.5% of the first $10,000, 0.3% above that, and never more than $150 per send</span>,
+            worked out in US dollars. If Goldfelty can’t price a token, there’s no fee. The fee is shown before you
+            approve. <a href="/terms/">The Terms</a> have the details.
           </p>
         </details>
         <details>
-          <summary>Does it work on Mac, Windows and Linux?</summary>
-          <p>
-            Yes. There are builds for macOS on Apple silicon and Intel, Windows on x64 and ARM (installer or portable),
-            and Linux as an AppImage, .deb, .rpm or .tar.gz. Each one updates itself in the same form you installed.
-          </p>
-        </details>
-        <details>
-          <summary>Is my data private?</summary>
+          <summary>What does Goldfelty know about me?</summary>
           <p>
             Your wallets, balances and history stay on your computer, encrypted with your password. There’s no
             analytics, and no account is needed. Balances are read from public blockchain services, which you can swap
@@ -359,20 +351,40 @@
         <details>
           <summary>Is Goldfelty open source?</summary>
           <p>
-            Yes. The <a href="https://github.com/gceoale/goldfelty-portfolio-manager">source code is on GitHub</a>, along
-            with a <a href="https://github.com/gceoale/goldfelty-portfolio-manager/blob/main/docs/SECURITY-AUDIT.md">security review</a>.
+            Yes, under the Apache-2.0 license. The <a href="https://github.com/gceoale/goldfelty-portfolio-manager">source
+            code is on GitHub</a>, along with a
+            <a href="https://github.com/gceoale/goldfelty-portfolio-manager/blob/main/docs/SECURITY-AUDIT.md">security review</a>.
             Every download is listed with its checksum and a signed record of the build that produced it.
+          </p>
+        </details>
+        <details>
+          <summary>Which computers does it run on?</summary>
+          <p>
+            macOS on Apple silicon and Intel, Windows on x64 and ARM (installer or portable), and Linux as an AppImage,
+            .deb, .rpm or .tar.gz. Each one updates itself in the same form you installed. Builds aren’t signed by
+            Apple or Microsoft yet, so your computer may warn you the first time;
+            <a href="/security/">here’s how to check a download and open it</a>.
+          </p>
+        </details>
+        <details>
+          <summary>Where can I get help?</summary>
+          <p>
+            The <a href="/help/">help pages</a> cover connecting wallets and sending. You can also email
+            <a href="mailto:support@goldfelty.com">support@goldfelty.com</a>.
           </p>
         </details>
       </div>
     </div>
   </section>
 
-  <section class="finale">
+  <section class="finale" aria-labelledby="finale-title">
     <div class="wrap">
-      <h2 class="display small">Manage crypto, <em>better</em>.</h2>
-      <a class="btn big" data-primary href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Download Goldfelty</a>
-      <p class="meta">Free · macOS, Windows and Linux</p>
+      <h2 id="finale-title" class="display small">Manage crypto, <em>better</em>.</h2>
+      <div class="actions">
+        <a class="btn big" data-dl="primary" href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/latest">Download Goldfelty</a>
+        <a class="btn big ghost" href="/download/">All downloads</a>
+      </div>
+      <p class="meta">macOS, Windows and Linux · <a href="/changelog/">What’s new</a></p>
     </div>
   </section>
 </main>
@@ -380,15 +392,17 @@
 <footer>
   <div class="wrap footer-inner">
     <a class="brand" href="/"><img class="mark" src="/mark.png" alt="" width="24" height="24" /> Goldfelty</a>
-    <span class="links">
-      <a href="#faq">FAQ</a>
+    <nav class="links" aria-label="Footer">
+      <a href="/download/">Download</a>
+      <a href="/help/">Help</a>
+      <a href="/changelog/">Changelog</a>
+      <a href="/networks/">Networks</a>
       <a href="/security/">Safety</a>
-      <a href="/terms/">Terms</a>
       <a href="/privacy/">Privacy</a>
-      <a href="https://github.com/gceoale/goldfelty-portfolio-manager/blob/main/docs/SECURITY-AUDIT.md">Security review</a>
+      <a href="/terms/">Terms</a>
       <a href="https://github.com/gceoale/goldfelty-portfolio-manager">Source</a>
       <a href="mailto:support@goldfelty.com">support@goldfelty.com</a>
-    </span>
+    </nav>
     <span class="copy">© 2026 Goldfelty</span>
   </div>
 </footer>

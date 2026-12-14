@@ -42,6 +42,14 @@ CREATE TABLE IF NOT EXISTS reports (
   reported_at TEXT    NOT NULL
 );
 
+-- Nonces from signed account-deletion requests, as SHA-256 hashes, so one
+-- signed request can't be sent twice. Swept by the Worker after an hour; the
+-- signed request itself expires after ten minutes.
+CREATE TABLE IF NOT EXISTS used_nonces (
+  nonce   TEXT    PRIMARY KEY,
+  used_at INTEGER NOT NULL
+);
+
 -- Goldfelty's social autopilot (goldfelty.com/admin/social/): settings,
 -- account sign-ins, the post queue and run history, as JSON. Settings,
 -- sign-ins and pending OAuth states are encrypted by the Worker before they

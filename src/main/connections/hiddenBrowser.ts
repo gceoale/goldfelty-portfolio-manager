@@ -111,6 +111,15 @@ export interface Area {
 
 const SIZE = { width: 380, height: 260 }
 
+/**
+ * The only URLs the connector is opened at: the bridge's one-time link on
+ * loopback. It goes to the browser as part of a command-line switch, so
+ * nothing else (no spaces, no leading dash, no other host) is let through.
+ */
+export function isConnectorUrl(url: string): boolean {
+  return /^http:\/\/(localhost|127\.0\.0\.1):\d{1,5}\/open\?t=[A-Za-z0-9_-]{16,128}$/.test(url)
+}
+
 /** Open `url` as a small app window in the corner, then try to minimise it. Returns the browser used, or null if it fell back. */
 export async function openConnector(
   url: string,
@@ -118,6 +127,7 @@ export async function openConnector(
   fallback: (url: string) => Promise<void>,
   platform: NodeJS.Platform = process.platform
 ): Promise<string | null> {
+  if (!isConnectorUrl(url)) throw new Error('Not a connector link.')
   const browser = await findChromium(platform)
   if (!browser) {
     await fallback(url)
@@ -127,7 +137,8 @@ export async function openConnector(
   const y = workArea ? workArea.y + workArea.height - SIZE.height - 16 : 0
   const args = [`--app=${url}`, `--window-size=${SIZE.width},${SIZE.height}`, `--window-position=${Math.max(0, x)},${Math.max(0, y)}`]
   try {
-    const child = spawn(browser.exec, args, { detached: true, stdio: 'ignore', windowsHide: false })
+    // No shell: each argument reaches the browser as exactly one argument.
+    const child = spawn(browser.exec, args, { detached: true, stdio: 'ignore', windowsHide: false, shell: false })
     child.on('error', () => void fallback(url))
     child.unref()
   } catch {

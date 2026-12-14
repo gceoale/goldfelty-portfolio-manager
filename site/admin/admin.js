@@ -2,7 +2,8 @@
 // user-supplied, and this page holds an admin token.
 (function () {
   'use strict'
-  var API = 'https://api.goldfelty.com/v1/admin/stats'
+  var API = 'https://api.goldfelty.com/v1/admin'
+  var lib = window.GoldfeltyAdmin
   var REPO = 'gceoale/goldfelty-portfolio-manager'
   var KEY = 'goldfelty-admin-token'
   var $ = function (id) { return document.getElementById(id) }
@@ -30,6 +31,8 @@
       var td = document.createElement('td')
       td.textContent = c.text == null ? '' : String(c.text)
       if (c.num) td.className = 'num'
+      if (c.className) td.className = c.className
+      if (c.title) td.title = c.title
       tr.appendChild(td)
     })
     return tr
@@ -40,18 +43,33 @@
     rows.forEach(function (r) { body.appendChild(r) })
   }
 
-  function load(token) {
-    $('status').textContent = 'Loading…'
-    fetch(API, { headers: { authorization: 'Bearer ' + token }, cache: 'no-store', referrerPolicy: 'no-referrer' })
+  // The token that last worked, kept in memory for searches and exports.
+  var token = ''
+  // The accounts the stats call returned, shown when no search is active.
+  var allAccounts = []
+  var demoAccounts = null
+
+  function request(path, withToken) {
+    return fetch(API + path, { headers: { authorization: 'Bearer ' + withToken }, cache: 'no-store', referrerPolicy: 'no-referrer' })
       .then(function (r) {
         if (r.status === 401) throw new Error('That token isn’t right.')
         if (r.status === 503) throw new Error('Admin access isn’t set up on the API yet (no ADMIN_TOKEN).')
         if (r.status === 429) throw new Error('Too many tries. Wait a minute.')
-        if (!r.ok) throw new Error('The API answered ' + r.status + '.')
+        if (!r.ok) {
+          return r.json().catch(function () { return {} }).then(function (j) {
+            throw new Error((j && typeof j.message === 'string' && j.message) || 'The API answered ' + r.status + '.')
+          })
+        }
         return r.json()
       })
+  }
+
+  function load(candidate) {
+    $('status').textContent = 'Loading…'
+    request('/stats', candidate)
       .then(function (s) {
-        store(token)
+        token = candidate
+        store(candidate)
         $('status').textContent = 'Updated ' + new Date().toLocaleTimeString()
         render(s)
       })
@@ -72,11 +90,19 @@
       var total = Number(t.total) || 0
       return row([{ text: t.currency }, { text: users.toLocaleString(), num: true }, { text: money(total, t.currency), num: true }, { text: users ? money(total / users, t.currency) : '', num: true }])
     }))
-    fill('people', (s.accounts || []).map(function (a) {
+    allAccounts = s.accounts || []
+    $('query').value = ''
+    $('search-status').textContent = ''
+    showPeople(allAccounts)
+  }
+
+  function showPeople(accounts) {
+    fill('people', accounts.map(function (a) {
       var shared = a.value !== null && a.value !== undefined
       return row([
         { text: a.username },
         { text: a.email },
+        { text: lib.shortAddress(a.address), title: a.address || '', className: 'address' },
         { text: date(a.createdAt) },
         { text: shared ? a.wallets : '', num: true },
         { text: shared ? money(Number(a.value), a.currency) : 'Not shared', num: true },
@@ -84,6 +110,107 @@
       ])
     }))
   }
+
+  // ---- search and export ----
+
+  var SEARCH_PAGE = 500
+  var EXPORT_PAGE = 1000
+  // 100,000 rows. Past that, search to narrow it down first.
+  var EXPORT_PAGES = 100
+
+  function search(q) {
+    if (!q) {
+      $('search-status').textContent = ''
+      showPeople(demoAccounts || allAccounts)
+      return
+    }
+    if (demoAccounts) {
+      var found = demoAccounts.filter(function (a) { return lib.matches(a, q) })
+      showPeople(found)
+      $('search-status').textContent = matchesText(found.length, found.length)
+      return
+    }
+    $('search-status').textContent = 'Searching…'
+    request('/accounts?q=' + encodeURIComponent(q) + '&limit=' + SEARCH_PAGE, token)
+      .then(function (r) {
+        showPeople(r.accounts || [])
+        $('search-status').textContent = matchesText(Number(r.total) || 0, (r.accounts || []).length)
+      })
+      .catch(function (e) { $('search-status').textContent = e.message || 'Couldn’t reach api.goldfelty.com.' })
+  }
+
+  function matchesText(total, shown) {
+    if (!total) return 'No accounts match.'
+    var text = total.toLocaleString() + (total === 1 ? ' account matches.' : ' accounts match.')
+    return shown < total ? text + ' Showing the first ' + shown.toLocaleString() + '.' : text
+  }
+
+  /** Every matching account, a page at a time, up to the export cap. */
+  function fetchAll(q, pages, done) {
+    var out = []
+    function next(offset) {
+      request('/accounts?q=' + encodeURIComponent(q) + '&limit=' + EXPORT_PAGE + '&offset=' + offset, token)
+        .then(function (r) {
+          var got = r.accounts || []
+          out = out.concat(got)
+          var total = Number(r.total) || 0
+          $('search-status').textContent = 'Exporting… ' + out.length.toLocaleString() + ' of ' + total.toLocaleString()
+          if (got.length && out.length < total && pages > 1) {
+            pages--
+            next(offset + got.length)
+          } else {
+            done(null, out, total)
+          }
+        })
+        .catch(function (e) { done(e) })
+    }
+    next(0)
+  }
+
+  function download(accounts, q) {
+    var blob = new Blob([lib.accountsCsv(accounts)], { type: 'text/csv;charset=utf-8' })
+    var url = URL.createObjectURL(blob)
+    var a = document.createElement('a')
+    a.href = url
+    a.download = lib.csvName(q, Date.now())
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(function () { URL.revokeObjectURL(url) }, 10000)
+  }
+
+  function exportCsv() {
+    var q = $('query').value.trim()
+    if (demoAccounts) {
+      var list = demoAccounts.filter(function (a) { return lib.matches(a, q) })
+      download(list, q)
+      $('search-status').textContent = 'Exported ' + list.length.toLocaleString() + ' accounts.'
+      return
+    }
+    if (!token) return
+    $('export').disabled = true
+    fetchAll(q, EXPORT_PAGES, function (err, accounts, total) {
+      $('export').disabled = false
+      if (err) {
+        $('search-status').textContent = err.message || 'Couldn’t reach api.goldfelty.com.'
+        return
+      }
+      download(accounts, q)
+      $('search-status').textContent = accounts.length < total
+        ? 'Exported the first ' + accounts.length.toLocaleString() + ' of ' + total.toLocaleString() + ' accounts. Search to narrow it down.'
+        : 'Exported ' + accounts.length.toLocaleString() + (accounts.length === 1 ? ' account.' : ' accounts.')
+    })
+  }
+
+  $('search').addEventListener('submit', function (e) {
+    e.preventDefault()
+    search($('query').value.trim())
+  })
+  $('clear-search').addEventListener('click', function () {
+    $('query').value = ''
+    search('')
+  })
+  $('export').addEventListener('click', exportCsv)
 
   function downloads() {
     fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=100')
@@ -147,9 +274,12 @@
       if (i > 0 && i < DEMO.shown - 1) value = Math.min(DEMO.max - 1, Math.max(DEMO.min + 1, Math.round(value)))
       sum += value
       var who = person()
+      var hex = ''
+      for (var h = 0; h < 40; h++) hex += '0123456789abcdef'.charAt(Math.floor(rand() * 16))
       accounts.push({
         username: who.username,
         email: who.email,
+        address: '0x' + hex,
         createdAt: new Date(now - Math.floor(rand() * 730) * day).toISOString(),
         wallets: 1 + Math.floor(rand() * 9),
         value: value,
@@ -171,7 +301,9 @@
   if (demo) {
     $('status').textContent = ''
     $('downloads').textContent = DEMO.downloads.toLocaleString()
-    render(demoStats())
+    var demoData = demoStats()
+    render(demoData)
+    demoAccounts = demoData.accounts
     return
   }
 
@@ -191,6 +323,9 @@
   })
   $('forget').addEventListener('click', function () {
     store('')
+    token = ''
+    allAccounts = []
+    fill('people', [])
     $('status').textContent = 'Token forgotten.'
     $('stats').hidden = true
     $('totals-section').hidden = true
