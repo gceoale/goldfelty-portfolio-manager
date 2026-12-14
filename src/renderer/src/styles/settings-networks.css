@@ -1,0 +1,8 @@
+/* ---- settings: network search --------------------------------------------------------------
+ * The search box under Networks is the only search field in Settings. At the small inputs'
+ * natural width its placeholder, “Name, symbol or chain id”, was cut off mid-word.
+ */
+
+.settings-section input[type='search'].input-small {
+  width: 200px;
+}
