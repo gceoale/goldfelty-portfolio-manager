@@ -217,7 +217,7 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code></pre>
     <p>Install a package with your package manager, for example:</p>
 <pre><code>sudo apt install ./goldfelty-portfolio-manager_<span data-version>${esc(version)}</span>_amd64.deb
 sudo dnf install ./goldfelty-portfolio-manager-<span data-version>${esc(version)}</span>.x86_64.rpm</code></pre>
-    <p>For a Ledger or Trezor, Linux needs the device maker’s udev rules, which let apps reach it over USB. If Ledger Live or Trezor Suite already works on this computer, they’re in place. If not, Goldfelty says so when it can’t reach the device; install them from <a href="https://support.ledger.com">support.ledger.com</a> or <a href="https://trezor.io/learn">trezor.io/learn</a>.</p>
+    <p>For a Ledger or Trezor, Linux needs udev rules, which let apps reach the device over USB. The .deb and .rpm packages install them for you. With the AppImage or tar.gz, they’re in place if Ledger Live or Trezor Suite already works on this computer; if not, Goldfelty says so when it can’t reach the device, and the rules come from <a href="https://support.ledger.com">support.ledger.com</a> or <a href="https://trezor.io/learn">trezor.io/learn</a>.</p>
 
     <h2 id="updates">Updates</h2>
     <p>Goldfelty updates itself in the same form you installed: the Mac app, the Windows installer or portable app, the AppImage, the .deb or .rpm, or the tar.gz folder. Each update is checked against the release’s checksums before it installs, when you restart or quit. You can turn this off in Settings, under Updates.</p>
