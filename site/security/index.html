@@ -27,7 +27,7 @@
 
   <article class="doc">
     <h1>Is Goldfelty safe?</h1>
-    <p class="updated">Last updated 26 October 2026</p>
+    <p class="updated">Last updated 13 December 2026</p>
 
     <p>
       Goldfelty is a portfolio tracker, not a wallet. It never sees your recovery phrase or private keys, it can’t
@@ -67,6 +67,77 @@
       transaction itself, and Goldfelty flags it in your activity if it doesn’t match.
     </p>
 
+    <h2>Your keys stay in your wallets</h2>
+    <p>
+      Every wallet you add is one you already use: a browser extension, a phone wallet, Frame, a Ledger or a Trezor,
+      or an address you only watch. Signing happens inside that wallet or on that device, and only the signature comes
+      back. Goldfelty has no field for a recovery phrase or private key, and nothing in it could use one.
+    </p>
+
+    <h2>The browser wallet connector</h2>
+    <p>
+      Browser extensions can’t be reached from a desktop app, so Goldfelty serves a small connector page from your own
+      computer and opens it in your browser. It’s locked down:
+    </p>
+    <ul>
+      <li>It listens on loopback only (<code>127.0.0.1</code> and <code>::1</code>), never on your network.</li>
+      <li>
+        The app opens it with a one-time link that expires after ten minutes. Opening it swaps the link for a random
+        session secret in an HttpOnly, SameSite=Strict cookie, so your browser history only ever holds a used link
+        that grants nothing.
+      </li>
+      <li>
+        Every request needs that secret, compared in constant time, and must carry a matching Host header, which
+        blocks DNS rebinding. Requests from any other origin or site are refused, and posts must be JSON, which a
+        form on another site can’t send.
+      </li>
+      <li>
+        The page’s own script is pinned by its SHA-256 hash in a Content Security Policy, the page can’t be framed,
+        and oversized requests are refused.
+      </li>
+    </ul>
+
+    <h2>Your data on your computer</h2>
+    <ul>
+      <li>
+        Your wallets, balances, history and settings are kept in a store encrypted with AES-256-GCM, under a random
+        key. That key sits in a vault sealed with a key derived from your password by scrypt (N = 2<sup>17</sup>,
+        r = 8, p = 1), which makes each password guess slow and memory-hungry.
+      </li>
+      <li>
+        After five wrong passwords, each further try has to wait, and the wait doubles each time, up to 15 minutes.
+      </li>
+      <li>
+        Goldfelty locks itself after 10 minutes without input (you can choose 1 to 120 in Settings), and straight
+        away when your screen locks or your computer sleeps. Locking closes the store and forgets its key.
+      </li>
+    </ul>
+
+    <h2>Updates are checked before they’re installed</h2>
+    <p>
+      The app updates only from Goldfelty’s GitHub releases, over HTTPS. It fetches the release’s
+      <code>SHA256SUMS.txt</code> first and never downloads a file that isn’t listed there. Each download is hashed as
+      it arrives and must match both <code>SHA256SUMS.txt</code> and the checksum GitHub records for the file. Nothing
+      is opened or run until it does. You can turn off automatic installs in Settings.
+    </p>
+
+    <h2>A hardened app</h2>
+    <ul>
+      <li>
+        The window runs sandboxed, with context isolation and no Node.js access, and a Content Security Policy that
+        allows no network requests at all. Prices, balances and wallets all go through the app’s main process, which
+        checks every setting that decides where requests go.
+      </li>
+      <li>
+        The window can’t open new windows, navigate away, embed other pages or start downloads, and every permission
+        request (camera, microphone, notifications and the like) is refused. Developer tools are off in releases.
+      </li>
+      <li>
+        The packaged app can’t be run as plain Node.js, ignores <code>NODE_OPTIONS</code> and debugging switches,
+        and loads its code only from its own app archive.
+      </li>
+    </ul>
+
     <h2>Checking a download</h2>
     <p>
       Only download Goldfelty from this site or from its
@@ -100,10 +171,13 @@
 
     <h2>Open source and reviewed</h2>
     <p>
-      The full <a href="https://github.com/gceoale/goldfelty-portfolio-manager">source code is on GitHub</a>, along
-      with a <a href="https://github.com/gceoale/goldfelty-portfolio-manager/blob/main/docs/SECURITY-AUDIT.md">security
-      review</a> of the app, the wallet connection and the account service. Fee payments are public on each
-      blockchain, like every transaction.
+      The full <a href="https://github.com/gceoale/goldfelty-portfolio-manager">source code is on GitHub</a>. The
+      latest <a href="https://github.com/gceoale/goldfelty-portfolio-manager/blob/main/docs/SECURITY-REVIEW-1.3.md">security
+      review</a> covers the wallet connector, the password vault and the encrypted store in version 1.3. It’s an
+      internal review, not an independent audit, and it follows an
+      <a href="https://github.com/gceoale/goldfelty-portfolio-manager/blob/main/docs/SECURITY-AUDIT.md">earlier one</a>
+      of the app, the wallet connections and the account service. The <a href="/privacy/">privacy policy</a> lists
+      every service the app talks to. Fee payments are public on each blockchain, like every transaction.
     </p>
 
     <h2>Report a problem</h2>
