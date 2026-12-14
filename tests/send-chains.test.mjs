@@ -434,6 +434,311 @@ test('Tron: a different amount from the API, or a different signer, is refused',
   assert.throws(() => checkTronTx({ ...tx, txID: '00'.repeat(32) }, me.address, friend, native(-195), 1_000_000n), (e) => e.code === 'BAD_TX')
 })
 
+/* ---- Hardening: Solana Token-2022 ------------------------------------------------------ */
+
+/** Read a legacy message back: account keys, and each instruction's program, accounts and data. */
+function readMessage(msg) {
+  let at = 3
+  const count = msg[at++]
+  const keys = []
+  for (let i = 0; i < count; i++, at += 32) keys.push(base58Encode(msg.subarray(at, at + 32)))
+  at += 32 // blockhash
+  const n = msg[at++]
+  const ixs = []
+  for (let i = 0; i < n; i++) {
+    const program = keys[msg[at++]]
+    const accounts = []
+    const na = msg[at++]
+    for (let j = 0; j < na; j++) accounts.push(keys[msg[at++]])
+    const len = msg[at++]
+    ixs.push({ program, accounts, data: msg.subarray(at, at + len) })
+    at += len
+  }
+  return { keys, ixs }
+}
+
+test('Solana Token-2022: accounts and transferChecked go through the mint’s own program, with its decimals', async () => {
+  const mint = solKey().address
+  state.mints.set(mint, {
+    owner: TOKEN_2022_PROGRAM,
+    decimals: 6,
+    extensions: [{ extension: 'transferFeeConfig', state: { olderTransferFee: { transferFeeBasisPoints: 50 }, newerTransferFee: { transferFeeBasisPoints: 100 } } }]
+  })
+  const t22 = { key: 'sol:t22', chainId: -501, address: mint, symbol: 'T22', name: 'Test 2022', decimals: 6, priceId: null, color: '#000' }
+  const me = solKey()
+  const friend = solKey().address
+  const source = associatedTokenAddress(me.address, mint, TOKEN_2022_PROGRAM)
+  assert.notEqual(source, associatedTokenAddress(me.address, mint), 'Token-2022 accounts live at different addresses')
+  state.solTokenBalance.set(source, 9_000_000)
+
+  const plan = await planSolana(only(SOL), SETTINGS, me.address, friend, t22, 2_500_000n, null)
+  const { ixs } = readMessage(plan.message)
+  const create = ixs.find((i) => i.program === 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+  assert.equal(create.accounts.at(-1), TOKEN_2022_PROGRAM, 'the new account is opened under Token-2022')
+  assert.equal(create.accounts[1], associatedTokenAddress(friend, mint, TOKEN_2022_PROGRAM))
+  const transfer = ixs.find((i) => i.program === TOKEN_2022_PROGRAM)
+  assert.equal(transfer.data[0], 12, 'transferChecked')
+  assert.equal(Buffer.from(transfer.data.subarray(1, 9)).readBigUInt64LE(), 2_500_000n)
+  assert.equal(transfer.data[9], 6, 'the mint’s decimals')
+  assert.equal(transfer.accounts[0], source)
+  assert.ok(!ixs.some((i) => i.program === TOKEN_PROGRAM))
+  // A Token-2022 account with ImmutableOwner and TransferFeeAmount is 182 bytes.
+  // Signature, the account's rent, and the priority fee for 100,000 compute units.
+  assert.equal(plan.networkFee, 5_000n + rentFor(182) + 200_000n)
+  assert.equal(rentFor(165), 2_039_280n, 'the formula gives the classic token account’s rent')
+  assert.ok(plan.warnings.some((w) => /1% of every transfer/.test(w)), plan.warnings.join(' | '))
+})
+
+test('Solana: a token whose decimals differ, with a transfer hook, or not a token at all is refused', async () => {
+  const me = solKey()
+  const friend = solKey().address
+  const tokenFor = (mint, decimals = 6) => ({ key: `sol:${mint}`, chainId: -501, address: mint, symbol: 'X', name: 'X', decimals, priceId: null, color: '#000' })
+  const odd = solKey().address
+  state.mints.set(odd, { owner: TOKEN_PROGRAM, decimals: 9 })
+  await assert.rejects(planSolana(only(SOL), SETTINGS, me.address, friend, tokenFor(odd), 1n, null), (e) => e.code === 'BAD_TOKEN')
+  const hooked = solKey().address
+  state.mints.set(hooked, { owner: TOKEN_2022_PROGRAM, decimals: 6, extensions: [{ extension: 'transferHook', state: { programId: solKey().address } }] })
+  await assert.rejects(planSolana(only(SOL), SETTINGS, me.address, friend, tokenFor(hooked), 1n, null), (e) => e.code === 'UNSUPPORTED_TOKEN')
+  const stuck = solKey().address
+  state.mints.set(stuck, { owner: TOKEN_2022_PROGRAM, decimals: 6, extensions: [{ extension: 'nonTransferable', state: {} }] })
+  await assert.rejects(planSolana(only(SOL), SETTINGS, me.address, friend, tokenFor(stuck), 1n, null), (e) => e.code === 'UNSUPPORTED_TOKEN')
+  const fake = solKey().address
+  state.mints.set(fake, { owner: solKey().address, decimals: 6 })
+  await assert.rejects(planSolana(only(SOL), SETTINGS, me.address, friend, tokenFor(fake), 1n, null), (e) => e.code === 'BAD_TOKEN')
+})
+
+/* ---- Hardening: Bitcoin, Litecoin, Dogecoin ------------------------------------------- */
+
+test('Bitcoin: an absurd fee estimate is refused; one below the floor is raised to it', async (t) => {
+  t.after(() => (state.btcFees = { 1: 20.5, 3: 12.2, 6: 8 }))
+  const w = btcWallet('p2wpkh')
+  fundBtc(w, [500_000])
+  state.btcFees = { 3: 900 }
+  await assert.rejects(planBitcoin(only(BTC), SETTINGS, w, someone(), 10_000n, null), (e) => e.code === 'FEE_TOO_HIGH')
+  state.btcFees = { 3: 0.2 }
+  const plan = await planBitcoin(only(BTC), SETTINGS, w, someone(), 10_000n, null)
+  assert.equal(plan.feeRate, 1)
+  state.btcFees = { 3: -1 }
+  await assert.rejects(planBitcoin(only(BTC), SETTINGS, w, someone(), 10_000n, null), (e) => e.code === 'NO_FEE_RATE')
+})
+
+test('Bitcoin: change below the dust limit goes to the miners, never as an unspendable output', async () => {
+  const w = btcWallet('p2wpkh')
+  fundBtc(w, [20_000])
+  // 110 vB at 13 sat/vB is 1,430; with a change output it would be 1,833, leaving 167: dust.
+  const plan = await planBitcoin(only(BTC), SETTINGS, w, someone(), 18_000n, null)
+  assert.equal(plan.outputs.length, 1)
+  assert.equal(plan.networkFee, 2_000n)
+  assert.ok(plan.networkFee - 1_430n < 546n + 31n * 13n, 'what is folded in is less than dust plus the change output it saves')
+})
+
+test('Bitcoin: sending uses the reviewed fee rate, and refuses to cost more than was reviewed', async (t) => {
+  t.after(() => {
+    state.btcFees = { 1: 20.5, 3: 12.2, 6: 8 }
+    forgetReviewedFees()
+  })
+  const w = btcWallet('p2wpkh')
+  fundBtc(w, [300_000])
+  const wallet = { ...w, label: 'Test', connectionId: 'c1' }
+  const to = someone()
+  const signer = { signPsbt: async (_c, psbtHex) => signAll({ psbtHex }, w), signSolana: async () => assert.fail(), signTron: async () => assert.fail() }
+  const quote = await quoteOther(BTC, SETTINGS, wallet, native(-1), to, 50_000n, null)
+  // Fees jump between review and approval: the send still pays the reviewed rate.
+  state.btcFees = { 3: 80 }
+  await sendOther(BTC, SETTINGS, signer, wallet, native(-1), to, 50_000n, null)
+  const tx = state.btcBroadcast.at(-1)
+  const paid = 300_000 - tx.outs.reduce((n, o) => n + o.value, 0)
+  assert.equal(BigInt(paid), quote.networkFee)
+
+  // The coins changed since review (many small ones now): more inputs would cost more than was shown.
+  state.btcFees = { 3: 12.2 }
+  fundBtc(w, Array.from({ length: 30 }, () => 10_000))
+  const again = await quoteOther(BTC, SETTINGS, wallet, native(-1), to, 50_000n, null)
+  assert.equal(again.networkFee, 6_253n, 'six inputs and change at 13 sat/vB')
+  fundBtc(w, Array.from({ length: 40 }, () => 3_000))
+  const before = state.btcBroadcast.length
+  await assert.rejects(sendOther(BTC, SETTINGS, signer, wallet, native(-1), to, 50_000n, null), (e) => e.code === 'FEE_CHANGED')
+  assert.equal(state.btcBroadcast.length, before, 'nothing was sent')
+})
+
+const LTC = CHAIN_BY_ID.get(-2)
+const DOGE = CHAIN_BY_ID.get(-3)
+
+function utxoWallet(net, kind) {
+  const kp = ECPair.makeRandom({ network: net })
+  const pubkey = Buffer.from(kp.publicKey)
+  const address = kind === 'p2pkh' ? bitcoin.payments.p2pkh({ pubkey, network: net }).address : bitcoin.payments.p2wpkh({ pubkey, network: net }).address
+  return { kp, signer: kp, address, publicKey: pubkey.toString('hex'), net }
+}
+function prevTxs(w, values) {
+  const script = bitcoin.address.toOutputScript(w.address, w.net)
+  return values.map((value, i) => {
+    const prev = new bitcoin.Transaction()
+    prev.addInput(randomBytes(32), i)
+    prev.addOutput(script, value)
+    state.rawTx[prev.getId()] = prev.toHex()
+    return { txid: prev.getId(), value }
+  })
+}
+
+test('Litecoin: its own dust limit, and a send that pays, changes and broadcasts', async () => {
+  const net = UTXO_NETWORKS.litecoin
+  const w = utxoWallet(net, 'p2wpkh')
+  state.utxos[w.address] = prevTxs(w, [1_000_000]).map((p) => ({ txid: p.txid, vout: 0, value: p.value }))
+  const to = utxoWallet(net, 'p2wpkh').address
+  assert.match(to, /^ltc1/)
+  // 5,000 litoshi is fine on Bitcoin but dust on Litecoin.
+  await assert.rejects(planBitcoin(LTC, SETTINGS, w, to, 5_000n, null), (e) => e.code === 'DUST')
+  // A Bitcoin fee address is no use on Litecoin: the fee is left out rather than breaking the send.
+  const plan = await planBitcoin(LTC, SETTINGS, w, to, 100_000n, { recipient: someone(), units: 10_000n })
+  assert.equal(plan.feeIncluded, false)
+  assert.equal(plan.outputs.length, 2)
+  const psbt = bitcoin.Psbt.fromHex(plan.psbtHex, { network: net })
+  psbt.signAllInputs(w.signer)
+  const txid = await broadcastBitcoin(LTC, SETTINGS, finishBitcoin(LTC, plan, psbt.toHex()))
+  assert.equal(state.btcBroadcast.at(-1).getId(), txid)
+})
+
+test('Dogecoin: Blockchair coins, its fee floor and dust limit, legacy addresses only', async () => {
+  const net = UTXO_NETWORKS.dogecoin
+  const w = utxoWallet(net, 'p2pkh')
+  state.dogeUtxos[w.address] = prevTxs(w, [500_000_000]).map((p) => ({ transaction_hash: p.txid, index: 0, value: p.value }))
+  const to = utxoWallet(net, 'p2pkh').address
+  assert.match(to, /^D/)
+  state.dogeFee = 500 // below Dogecoin's floor: raised to 1,000 koinu per byte
+  await assert.rejects(planBitcoin(DOGE, SETTINGS, w, to, 500_000n, null), (e) => e.code === 'DUST')
+
+  // 4.99 DOGE of 5: what's left after the fee is under 0.01 DOGE, so it goes to the miners.
+  const plan = await planBitcoin(DOGE, SETTINGS, w, to, 499_000_000n, null)
+  assert.equal(plan.feeRate, 1_000)
+  assert.equal(plan.outputs.length, 1)
+  assert.equal(plan.networkFee, 1_000_000n)
+  const psbt = bitcoin.Psbt.fromHex(plan.psbtHex, { network: net })
+  psbt.signAllInputs(w.signer)
+  const txid = await broadcastBitcoin(DOGE, SETTINGS, finishBitcoin(DOGE, plan, psbt.toHex()))
+  assert.equal(state.dogeBroadcast.at(-1).getId(), txid)
+
+  state.dogeFee = 1_000_000 // 10 DOGE per kB: absurd
+  await assert.rejects(planBitcoin(DOGE, SETTINGS, w, to, 100_000_000n, null), (e) => e.code === 'FEE_TOO_HIGH')
+  state.dogeFee = 500
+
+  // A script address could be anything on Dogecoin; Goldfelty only spends from plain ones.
+  const p2sh = bitcoin.payments.p2sh({ redeem: bitcoin.payments.p2pkh({ pubkey: Buffer.from(w.kp.publicKey), network: net }), network: net }).address
+  await assert.rejects(planBitcoin(DOGE, SETTINGS, { address: p2sh, publicKey: w.publicKey }, to, 100_000_000n, null), (e) => e.code === 'UNSUPPORTED_ADDRESS')
+})
+
+/* ---- Hardening: Tron ------------------------------------------------------------------- */
+
+test('Tron: the fee limit must be exactly what was asked for, and a TRX transfer carries none', async (t) => {
+  t.after(() => (state.tronFeeLimit = null))
+  const me = tronKey()
+  const friend = tronKey().address
+  const usdt = token(-195, 'USDT')
+  state.tronFeeLimit = 500_000_000
+  await assert.rejects(buildTron(only(TRX), SETTINGS, me.address, friend, usdt, 1_000_000n), (e) => e.code === 'TAMPERED')
+  state.tronFeeLimit = 0
+  await assert.rejects(buildTron(only(TRX), SETTINGS, me.address, friend, usdt, 1_000_000n), (e) => e.code === 'TAMPERED')
+  state.tronFeeLimit = null
+  const ok = await buildTron(only(TRX), SETTINGS, me.address, friend, usdt, 1_000_000n)
+  assert.equal(decodeTronRaw(ok.raw_data_hex).feeLimit, TRC20_FEE_LIMIT)
+
+  const withLimit = tronTx({ type: 1, owner: me.address, to: friend, amount: 5n, feeLimit: 5n })
+  assert.throws(() => checkTronTx(withLimit, me.address, friend, native(-195), 5n), (e) => e.code === 'TAMPERED')
+})
+
+test('Tron: amounts are encoded as full 32-byte words, and impossible amounts are refused', async () => {
+  const friend = tronKey().address
+  const big = (1n << 64n) + 1n
+  const data = transferData(friend, big)
+  assert.equal(data.length, 8 + 64 + 64)
+  assert.equal(data.slice(8, 72), tronToHex20(friend).padStart(64, '0'))
+  assert.equal(BigInt('0x' + data.slice(72)), big)
+  assert.throws(() => transferData(friend, 0n), (e) => e.code === 'BAD_AMOUNT')
+  assert.throws(() => transferData(friend, 1n << 256n), (e) => e.code === 'BAD_AMOUNT')
+  const me = tronKey()
+  await assert.rejects(buildTron(only(TRX), SETTINGS, me.address, friend, native(-195), BigInt(Number.MAX_SAFE_INTEGER) + 1n), (e) => e.code === 'BAD_AMOUNT')
+})
+
+test('Tron: a recipient that isn’t activated yet is noted, and TRX to it costs the activation', async (t) => {
+  const me = tronKey().address
+  const fresh = tronKey().address
+  state.tronInactive.add(fresh)
+  t.after(() => state.tronInactive.delete(fresh))
+  const trx = await quoteTron(only(TRX), SETTINGS, me, fresh, native(-195), 1_000_000n)
+  assert.equal(trx.networkFee, 350_000n + 1_100_000n)
+  assert.ok(trx.warnings.some((w) => /activates it/.test(w)))
+  const usdt = await quoteTron(only(TRX), SETTINGS, me, fresh, token(-195, 'USDT'), 1_000_000n)
+  assert.equal(usdt.networkFee, 64_285n * 100n + 350_000n)
+  assert.ok(usdt.warnings.some((w) => /need some TRX/.test(w)))
+  const active = await quoteTron(only(TRX), SETTINGS, me, tronKey().address, native(-195), 1_000_000n)
+  assert.equal(active.networkFee, 350_000n)
+  assert.deepEqual(active.warnings, [])
+})
+
+/* ---- Hardening: XRP --------------------------------------------------------------------- */
+
+const RIPPLE = 'rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz'
+const xrpAddress = () => base58CheckEncode(Buffer.concat([Buffer.from([0]), randomBytes(20)]), RIPPLE)
+const XRP = CHAIN_BY_ID.get(-144)
+
+test('XRP: a payment never dips into the reserve, and what can be sent is said plainly', async () => {
+  const me = xrpAddress()
+  const friend = xrpAddress()
+  // 10 XRP, two owned objects: 1 + 2 × 0.2 = 1.4 XRP reserved.
+  state.xrpAccounts.set(me, { Balance: '10000000', OwnerCount: 2, Flags: 0, Sequence: 41 })
+  state.xrpAccounts.set(friend, { Balance: '50000000', OwnerCount: 0, Flags: 0, Sequence: 1 })
+  const plan = await planXrp(XRP, SETTINGS, me, friend, 8_000_000n)
+  assert.equal(plan.reserve, 1_400_000n)
+  assert.equal(plan.networkFee, 12n)
+  assert.equal(plan.spendable, 10_000_000n - 1_400_000n - 12n)
+  assert.deepEqual(plan.tx, {
+    TransactionType: 'Payment',
+    Account: me,
+    Destination: friend,
+    Amount: '8000000',
+    Fee: '12',
+    Sequence: 41,
+    LastLedgerSequence: 9_020,
+    Flags: 0
+  })
+  await assert.rejects(planXrp(XRP, SETTINGS, me, friend, 8_600_000n), (e) => e.code === 'INSUFFICIENT' && /keep 1\.4 XRP in reserve/.test(e.message) && /8\.599988 XRP/.test(e.message))
+  await assert.rejects(planXrp(XRP, SETTINGS, me, me, 1n), (e) => e.code === 'BAD_ADDRESS')
+  await assert.rejects(planXrp(XRP, SETTINGS, xrpAddress(), friend, 1n), (e) => e.code === 'NO_ACCOUNT')
+  assert.equal(formatXrp(1_400_000n), '1.4')
+})
+
+test('XRP: a new account needs at least the base reserve to open it', async () => {
+  const me = xrpAddress()
+  state.xrpAccounts.set(me, { Balance: '30000000', OwnerCount: 0, Flags: 0, Sequence: 3 })
+  await assert.rejects(planXrp(XRP, SETTINGS, me, xrpAddress(), 999_999n), (e) => e.code === 'BELOW_RESERVE' && /at least 1 XRP/.test(e.message))
+  const plan = await planXrp(XRP, SETTINGS, me, xrpAddress(), 1_000_000n)
+  assert.ok(plan.warnings.some((w) => /activates it/.test(w)))
+})
+
+test('XRP: destination tags are carried, required where the account says so, and checked', async () => {
+  const me = xrpAddress()
+  const exchange = xrpAddress()
+  state.xrpAccounts.set(me, { Balance: '30000000', OwnerCount: 0, Flags: 0, Sequence: 3 })
+  state.xrpAccounts.set(exchange, { Balance: '900000000', OwnerCount: 0, Flags: 0x00020000, Sequence: 1 })
+  await assert.rejects(planXrp(XRP, SETTINGS, me, exchange, 5_000_000n), (e) => e.code === 'NEEDS_TAG')
+  const plan = await planXrp(XRP, SETTINGS, me, exchange, 5_000_000n, { destinationTag: '123456' })
+  assert.equal(plan.tx.DestinationTag, 123456)
+  const zero = await planXrp(XRP, SETTINGS, me, exchange, 5_000_000n, { destinationTag: 0 })
+  assert.equal(zero.tx.DestinationTag, 0)
+  await assert.rejects(planXrp(XRP, SETTINGS, me, exchange, 5_000_000n, { destinationTag: '4294967296' }), (e) => e.code === 'BAD_TAG')
+  await assert.rejects(planXrp(XRP, SETTINGS, me, exchange, 5_000_000n, { destinationTag: 'abc' }), (e) => e.code === 'BAD_TAG')
+})
+
+test('XRP: an absurd network fee is refused', async (t) => {
+  t.after(() => (state.xrpFee = '12'))
+  const me = xrpAddress()
+  const friend = xrpAddress()
+  state.xrpAccounts.set(me, { Balance: '30000000', OwnerCount: 0, Flags: 0, Sequence: 3 })
+  state.xrpAccounts.set(friend, { Balance: '30000000', OwnerCount: 0, Flags: 0, Sequence: 3 })
+  state.xrpFee = '5000000'
+  await assert.rejects(planXrp(XRP, SETTINGS, me, friend, 1_000_000n), (e) => e.code === 'FEE_TOO_HIGH')
+})
+
 /* ---- Through the send flow, with fees ------------------------------------------------- */
 
 const fees = await import('../src/main/fees.ts')

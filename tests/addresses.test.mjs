@@ -176,9 +176,19 @@ test('an unknown UTXO chain key accepts nothing', () => {
   assert.throws(() => validateFor('utxo', 'bitcoincash', BTC.genesis), AddressError)
 })
 
-test.todo(
-  'Dogecoin has no segwit, so a bech32 "doge1…" address should be refused; isUtxoAddress accepts one because UTXO_NETWORKS.dogecoin sets bech32: "doge" (src/main/addresses.ts:31)'
-)
+test('Dogecoin has no segwit, so a bech32 "doge1…" address is refused', () => {
+  const network = { ...bitcoin.networks.bitcoin, bech32: 'doge' }
+  for (const address of [
+    bitcoin.payments.p2wpkh({ hash: Buffer.alloc(20, 7), network }).address,
+    bitcoin.payments.p2wsh({ hash: Buffer.alloc(32, 7), network }).address
+  ]) {
+    assert.match(address, /^doge1/)
+    assert.equal(isUtxoAddress(address, 'dogecoin'), false, address)
+    assert.equal(isUtxoAddress(address.toUpperCase(), 'dogecoin'), false, address)
+    assert.throws(() => validateFor('utxo', 'dogecoin', address), AddressError)
+    assert.throws(() => detectAddress(address), AddressError)
+  }
+})
 
 /* ---- Solana, Tron, XRP ----------------------------------------------------- */
 
