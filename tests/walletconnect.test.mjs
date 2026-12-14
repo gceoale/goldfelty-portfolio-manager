@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import {
@@ -10,6 +10,11 @@ import {
   wcConnectionId
 } from '../src/main/connections/walletconnect.ts'
 import { CHAINS } from '../src/shared/chains.ts'
+
+// The service's timers are unref'd so they never hold the app open. Here they
+// are all a test is waiting on, so keep the event loop alive until the file ends.
+const keepAlive = setInterval(() => undefined, 1_000)
+after(() => clearInterval(keepAlive))
 
 const ACCOUNT = '0x52908400098527886E0F7030069857D2E4169EE7'
 const METHODS = [...WC_OPTIONAL_METHODS]
