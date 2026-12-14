@@ -27,11 +27,21 @@ async function until(check, ms = 3_000) {
 /**
  * A stand-in for Frame's socket that can be stopped and started again on the
  * same port, as when Frame restarts. `silent` methods never get an answer.
+ * While stopped it keeps the port and refuses every connection, so another
+ * test running alongside can't take the port and answer in Frame's place.
  */
 function fakeFrame(t, { chain = 1, accounts = [ACCOUNT.toLowerCase()], silent = [] } = {}) {
-  const frame = { chain, accounts, port: 0, wss: null, sockets: new Set(), calls: [], connections: 0 }
+  const frame = { chain, accounts, port: 0, wss: null, down: false, sockets: new Set(), calls: [], connections: 0 }
   frame.start = async () => {
-    const wss = new WebSocketServer({ port: frame.port, host: '127.0.0.1' })
+    if (frame.wss) {
+      frame.down = false
+      return
+    }
+    const wss = new WebSocketServer({
+      port: frame.port,
+      host: '127.0.0.1',
+      verifyClient: (_info, done) => (frame.down ? done(false, 503) : done(true))
+    })
     await new Promise((r) => wss.once('listening', r))
     frame.port = wss.address().port
     frame.wss = wss
@@ -59,6 +69,10 @@ function fakeFrame(t, { chain = 1, accounts = [ACCOUNT.toLowerCase()], silent = 
     })
   }
   frame.stop = async () => {
+    frame.down = true
+    for (const s of frame.sockets) s.terminate()
+  }
+  frame.close = async () => {
     for (const s of frame.sockets) s.terminate()
     await new Promise((r) => frame.wss.close(r))
     frame.wss = null
@@ -67,7 +81,7 @@ function fakeFrame(t, { chain = 1, accounts = [ACCOUNT.toLowerCase()], silent = 
     for (const s of frame.sockets) s.send(JSON.stringify({ jsonrpc: '2.0', method: 'eth_subscription', params: { subscription: `sub-${type}`, result } }))
   }
   t.after(async () => {
-    if (frame.wss) await frame.stop()
+    if (frame.wss) await frame.close()
   })
   return frame
 }
