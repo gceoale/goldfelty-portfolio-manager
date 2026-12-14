@@ -50,14 +50,23 @@ protocols:
     schemes: [goldfelty]
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}
+  # The window that opens when the .dmg is mounted: the app on the left, a
+  # link to Applications on the right, drag one onto the other. No background
+  # picture; a plain window reads clearly in light and dark mode.
+  window:
+    width: 540
+    height: 380
+  iconSize: 112
+  iconTextSize: 13
   contents:
+    # Coordinates are icon centres, measured from the window's top left.
     # The app entry carries no `type`: electron-builder fills in the built
     # .app itself. Saying `type: file` without a `path` makes it resolve the
     # path to the project directory and fail with "not a file".
     - x: 140
-      y: 190
+      y: 180
     - x: 400
-      y: 190
+      y: 180
       type: link
       path: /Applications
 
@@ -77,9 +86,19 @@ nsis:
   # win.artifactName made them write to the same paths and silently clobber
   # each other. Each target names its own output.
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
+  # An assisted installer (a few pages, not one click) that installs for the
+  # current user only, under %LOCALAPPDATA%\Programs, with no administrator
+  # prompt. resources/installer.nsh skips the "who is this for" page and
+  # registers the goldfelty:// link handler. The in-app updater runs this
+  # same installer silently (/S --updated), which needs no elevation either.
   oneClick: false
   perMachine: false
+  allowElevation: false
+  # The folder can be changed on first install; updates reuse it.
   allowToChangeInstallationDirectory: true
+  include: resources/installer.nsh
+  # Uninstalling keeps settings and the wallets list in %APPDATA%, so a
+  # reinstall picks up where it left off. Updates never touch them.
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
@@ -111,12 +130,25 @@ linux:
     entry:
       Name: Goldfelty Portfolio Manager
       StartupWMClass: goldfelty-portfolio-manager
+  # udev rules for Ledger and Trezor, shipped in every Linux build under
+  # resources/udev/. The .deb and .rpm install them (below); AppImage and
+  # tar.gz users copy them in by hand, as the file itself explains.
+  extraResources:
+    - from: resources/linux/51-goldfelty-hw.rules
+      to: udev/51-goldfelty-hw.rules
 appImage:
   artifactName: ${productName}-${version}-${arch}.${ext}
+# The after-install and after-remove scripts are electron-builder's defaults
+# plus putting the udev rules in /etc/udev/rules.d and taking them out again,
+# so hardware wallets work without root.
 deb:
   artifactName: ${name}_${version}_${arch}.${ext}
+  afterInstall: resources/linux/after-install.sh
+  afterRemove: resources/linux/after-remove.sh
 rpm:
   artifactName: ${name}-${version}.${arch}.${ext}
+  afterInstall: resources/linux/after-install.sh
+  afterRemove: resources/linux/after-remove.sh
 
 publish:
   provider: github

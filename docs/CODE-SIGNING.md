@@ -12,6 +12,9 @@ widely.
 Only the owner can do this: Apple and Microsoft verify the identity of the
 person or company they issue certificates to.
 
+For a step-by-step list, what’s set up today, and how to check that a build
+is really signed, see [CODE-SIGNING-CHECKLIST.md](CODE-SIGNING-CHECKLIST.md).
+
 ## macOS: Apple Developer ID (about US$99 a year)
 
 1. Join the [Apple Developer Program](https://developer.apple.com/programs/)
