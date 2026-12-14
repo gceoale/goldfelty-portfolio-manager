@@ -6,14 +6,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'none'" />
 <meta name="referrer" content="strict-origin-when-cross-origin" />
 <title>Changelog · Goldfelty</title>
-<meta name="description" content="What changed in each version of Goldfelty, the free desktop crypto portfolio tracker. The latest is 1.3.0." />
+<meta name="description" content="What changed in each version of Goldfelty, the free desktop crypto portfolio tracker. The latest is 1.4.0." />
 <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)" />
 <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
 <link rel="canonical" href="https://goldfelty.com/changelog/" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Goldfelty" />
 <meta property="og:title" content="Changelog" />
-<meta property="og:description" content="What changed in each version of Goldfelty, the free desktop crypto portfolio tracker. The latest is 1.3.0." />
+<meta property="og:description" content="What changed in each version of Goldfelty, the free desktop crypto portfolio tracker. The latest is 1.4.0." />
 <meta property="og:url" content="https://goldfelty.com/changelog/" />
 <meta property="og:image" content="https://goldfelty.com/og-image.png" />
 <meta name="twitter:card" content="summary_large_image" />
@@ -34,6 +34,19 @@
 <h1>Changelog</h1>
     <p class="lede">What changed in each version of Goldfelty. The app updates itself, so you’re usually on the newest one already: Settings shows which.</p>
     <p class="note">Which file to download, and how to check it, is on the <a href="/download/">download page</a>.</p>
+
+    <section class="release" id="v1-4-0">
+      <h2><a href="#v1-4-0">Goldfelty 1.4.0</a></h2>
+      <p class="updated"><a href="https://github.com/gceoale/goldfelty-portfolio-manager/releases/tag/v1.4.0">Release on GitHub</a></p>
+      <p><strong>Find anything fast.</strong> Press Cmd+K (Ctrl+K on Windows and Linux) to jump to any screen, wallet or token. There’s a full app menu, Settings is split into sections, every screen has been polished, and hidden wallets stay one click away in the sidebar. The window reopens where you left it, without a white flash.</p>
+      <p><strong>More tokens, priced right.</strong> About 150 more widely held tokens are found by themselves, including stETH, rETH, weETH, AAVE, PEPE, ENA and ONDO on Ethereum, cbBTC and AERO on Base, and GMX and PENDLE on Arbitrum. Polygon’s POL was shown at about twice its value; it’s now priced correctly. When CoinGecko has no price, Goldfelty asks DefiLlama. 16 more display currencies.</p>
+      <p><strong>Steadier balances.</strong> EVM balances are read in batches with fewer requests at once. Bitcoin, Solana, Tron and XRP switch to a backup endpoint when one is slow or busy, and wait politely when asked to. Solana Token-2022 tokens now show up.</p>
+      <p><strong>Hardware wallets that explain themselves.</strong> Plain messages when a Ledger or Trezor is locked, has the wrong app open, has blind signing off, or is busy in Ledger Live or Trezor Suite. A prompt nobody answers times out instead of hanging. Ledger finds both Ledger Live and legacy (MEW, MyCrypto) accounts, and says which is which. On Linux, the .deb and .rpm packages set up USB access for Ledger and Trezor.</p>
+      <p><strong>WalletConnect and Frame.</strong> WalletConnect sessions resume when the app starts and end cleanly when they expire; requests that get no answer time out with a note to check your phone. Frame reconnects by itself when it restarts.</p>
+      <p><strong>Safer sends.</strong> Bitcoin sends respect dust limits and sane fee rates, and never cost more than the review screen showed. Amounts no wallet could hold are refused. The lookalike-address warning now also catches Solana and other addresses that differ only in letter case.</p>
+      <p><strong>Safer updates and storage.</strong> Updates are checked against their checksums before anything is opened, interrupted downloads are cleaned up, and a release still uploading is simply tried again later. Your encrypted data is written safely in one step with a backup copy. The browser connector also guards its port on IPv6. On Windows, Goldfelty installs for your user without an admin prompt.</p>
+      <p>If you have 1.2.0 or later, the app updates itself to this version.</p>
+    </section>
 
     <section class="release" id="v1-3-0">
       <h2><a href="#v1-3-0">Goldfelty 1.3.0</a></h2>

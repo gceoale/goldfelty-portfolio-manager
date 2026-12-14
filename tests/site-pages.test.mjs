@@ -14,6 +14,7 @@ import {
   buildSitemap,
   parseReleaseNotes,
   pageDates,
+  tagDates,
   markdown,
   releaseFiles,
   assetPattern
@@ -119,7 +120,8 @@ test('the changelog has every release in the notes, newest first, with dates kep
   assert.ok(!html.includes('Which file do I download'), 'download help stays on the download page')
   // A checkout without tags keeps the dates already on the page.
   const kept = pageDates(html)
-  assert.ok(kept[version], 'the current version is dated')
+  // A version is dated once its tag exists; before the release it has none yet.
+  if (tagDates(ROOT)[version]) assert.ok(kept[version], 'the current version is dated')
   assert.equal(buildChangelog(NOTES, kept), html)
 })
 
