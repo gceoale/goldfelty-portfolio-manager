@@ -45,6 +45,18 @@ export function isAddress(value) {
   return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value)
 }
 
+/**
+ * A well-formed address whose capitals, if it has mixed case, are its EIP-55
+ * checksum. All-lowercase and all-uppercase carry no checksum and are taken
+ * as they are; a mixed-case address with a wrong checksum is a typo.
+ */
+export function isValidAddress(value) {
+  if (!isAddress(value)) return false
+  const hex = value.slice(2)
+  if (hex === hex.toLowerCase() || hex === hex.toUpperCase()) return true
+  return checksumAddress(value) === value
+}
+
 /** The digest a wallet actually signs for personal_sign / eth_sign. */
 function messageHash(message) {
   const body = new TextEncoder().encode(message)
