@@ -38,7 +38,7 @@ test('a story needs two sources, a voice on every beat, and the real app at the 
   assert.throws(() => normalizeSpec(noApp), /demo beat of the real app/);
   const noHook = sample();
   noHook.beats[0] = { kind: 'type', text: 'It was late.', say: 'It was late.' };
-  assert.throws(() => normalizeSpec(noHook), /opens on a card/);
+  assert.throws(() => normalizeSpec(noHook), /opens on its hook/);
   const long = sample();
   long.beats[1].say = Array.from({ length: STORY_MAX_SAY_WORDS + 1 }, () => 'word').join(' ');
   assert.throws(() => normalizeSpec(long), /over 16 words/);
@@ -65,4 +65,19 @@ test('story beats have their own lengths, and the timeline knows it’s a story'
   assert.ok(tl.sfx.some((e) => e.sfx === 'pop' && e.at === 0), 'the hook lands with a hit');
   const addr = tl.beats.find((b) => b.kind === 'addresses');
   assert.ok(tl.sfx.some((e) => Math.abs(e.at - (addr.start + (addr.end - addr.start) * ADDRESS_REVEAL)) < 1e-9), 'and the reveal with another');
+});
+
+test('a story can open on the addresses puzzle, revealed only after its question', async () => {
+  const { revealAt, OPENING_REVEAL, ADDRESS_REVEAL } = await import('../src/video/timeline.js');
+  const spec = sample();
+  const addr = spec.beats.find((b) => b.kind === 'addresses');
+  spec.beats = [addr, ...spec.beats.filter((b) => b !== addr && b.kind !== 'card' || b === spec.beats[1])];
+  spec.hook = { top: 'ONE OF THESE', bottom: 'STOLE $50,000,000' };
+  const s = normalizeSpec(spec);
+  assert.equal(s.beats[0].kind, 'addresses');
+  assert.deepEqual(s.beats[0].hook, ['ONE OF THESE', 'STOLE $50,000,000']);
+  assert.equal(revealAt(s.beats[0]), OPENING_REVEAL);
+  assert.equal(revealAt({ kind: 'addresses' }), ADDRESS_REVEAL);
+  const tl = buildTimeline(s, DEMOS);
+  assert.equal(tl.beats[0].revealAt, OPENING_REVEAL);
 });

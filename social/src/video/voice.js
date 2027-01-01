@@ -18,7 +18,7 @@ export const VOICE = {
   voiceId: 'bf322df2096a46f18c579d0baa36f41d',
   // Shorts talk fast. The free model refuses prosody.speed, so the tempo
   // is changed here, pitch kept.
-  speed: 1.15,
+  speed: 1.22,
 };
 
 export function fishKey(env = process.env, file = dataPath('.env')) {

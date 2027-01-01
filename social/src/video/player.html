@@ -310,15 +310,28 @@ function hexHTML(addr, against, reveal) {
 // Two addresses, same start and end. Which one is the thief's? Then the
 // difference lights up.
 function addressesHTML(beat, lt, dur) {
-  const reveal = lt >= dur * DATA.timeline.reveal;
+  const revealFrac = beat.revealAt ?? DATA.timeline.reveal;
+  const reveal = lt >= dur * revealFrac;
+  const opening = !!beat.hook;
   const rows = [['A', beat.real, null], ['B', beat.fake, beat.real]];
   const rowHTML = rows.map(([tag, addr, against], i) => {
-    const k = expo((lt - 0.1 - i * 0.18) / 0.45);
+    // As the opening, everything is on screen from frame 0.
+    const k = opening ? 1 : expo((lt - 0.1 - i * 0.18) / 0.45);
     const bad = reveal && against;
     return `<div class="row" style="opacity:${k};transform:translateY(${(1 - k) * 40}px)"><div class="addr-tag${bad ? ' bad' : ''}">${bad ? '✕' : tag}</div><div class="hex">${hexHTML(addr, against, reveal)}</div></div>`;
   }).join('');
-  return typeHTML(beat.words, lt, dur, typeSize(beat.words, false), 250, 'center') +
-    `<div class="addr" style="top:560px">${rowHTML}<div class="note">Illustration</div></div>`;
+  // A gold box sweeps across both addresses before the reveal, comparing.
+  let scan = '';
+  if (!reveal) {
+    const x = 70 + 124 + ((lt * 0.9) % 1) * 760;
+    scan = `<div style="position:absolute;left:${x}px;top:${opening ? 690 : 560}px;width:80px;height:430px;border:6px solid var(--gold-bright);border-radius:14px;box-shadow:0 0 40px rgba(219,164,51,0.5)"></div>`;
+  }
+  // The answer, said out loud on screen.
+  const answer = reveal ? `<div class="punch" style="position:absolute;left:0;right:0;top:${opening ? 1110 : 1000}px;text-align:center;font:900 96px -apple-system,'Helvetica Neue',Arial,sans-serif;color:#ff5a4e;transform:scale(${lerp(1.3, 1, back((lt - dur * revealFrac) / 0.25))})">B. THE FAKE.</div>` : '';
+  const drift = opening ? lerp(1.0, 1.06, clamp(lt / dur)) : 1;
+  const head = opening ? hookHTML(beat.hook.map((l) => l.split(/\s+/).map((w) => ({ w, em: false }))), lt, dur) : typeHTML(beat.words, lt, dur, typeSize(beat.words, false), 250, 'center');
+  return head +
+    `<div class="addr" style="top:${opening ? 690 : 560}px;transform:scale(${drift});transform-origin:50% 30%">${rowHTML}<div class="note">Illustration</div></div>` + scan + answer;
 }
 
 // The transaction, rebuilt from the reports: amount, where it went, when.
@@ -386,7 +399,7 @@ window.renderAt = (t) => {
   else if (beat.kind === 'founding') root.innerHTML = foundingHTML(beat, lt);
   else root.innerHTML = endHTML(beat, lt);
   // Over the app, the captions sit lower, clear of what the camera shows.
-  if (beat.kind !== 'founding') root.innerHTML += captionHTML(t, beat.kind === 'demo' ? 1430 : 1190);
+  if (beat.kind !== 'founding') root.innerHTML += captionHTML(t, beat.kind === 'demo' ? 1430 : beat.kind === 'addresses' ? 1290 : 1190);
 };
 </script>
 </body>

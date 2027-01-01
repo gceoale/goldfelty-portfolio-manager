@@ -53,10 +53,32 @@ For each Short posted in the last 48 hours, open its analytics and append a
 row to `analytics.json` with: views, stayed to watch %, average % viewed,
 subscribers gained, and `hours_after_post`.
 
-- **The bar:** 55%+ stayed to watch once a Short has 100+ views (goal 75%).
-- **Below it:** the first 2 seconds failed. Note why (the hook’s wording, the
-  first frame, how soon something moved) and change what you write today.
-  Don’t delete anything.
+- **The bar (user, 2027-01-01): 60%+ stayed to watch.** Judge a Short once
+  it has 100+ views, or once it’s 3 hours old with at least 30 views.
+- **Below 60%: delete it, re-engineer it and post it again.** The user said:
+  “If a short posted doesn’t get 60+ stw, delete it, reengineer it, and try
+  again.”
+  1. Write down its numbers and why the first 2 seconds failed: the first
+     frame, the hook’s wording, whether the voice opens with a question or
+     a statement, how soon something moves, the length.
+  2. Studio → Content → Shorts → the row’s ⋮ → **Delete forever**. Tick the
+     box, then Delete forever. Keep the local mp4 and spec.
+  3. Re-engineer the **opening**, not just the wording. Change at least two
+     of: the frame-0 visual, the hook, the spoken first line (make it a
+     question or a puzzle), the motion in the first second, the length.
+     Render it, check it (step 5) and upload it (step 6) in this same run.
+     It counts as this run’s Short.
+  4. In `published.json`, mark the old entry `"status": "deleted"` with its
+     stats and the reason. Add the new one with `"retry_of"` and what
+     changed.
+  5. **At most 2 retries per story.** If the third version also misses
+     60%, leave it up, move to a different story and say so in the report.
+     Reposting one story over and over can read as spam to YouTube.
+- What failed so far:
+  - v1 of the $50M story: 15% stayed, 266 views. It opened on a static
+    “$50,000,000” card, and the voice made a statement.
+  - v2 opens on the addresses puzzle on frame 0, with a moving scan and a
+    spoken “Can you spot it?”.
 - **Also read** “Current subscribers” on the dashboard. That exact number is
   today’s `army`. Never guess it or round it.
 
@@ -83,8 +105,10 @@ only allowed Goldfelty tie-ins and the bank of verified stories.
 
 ## 4. Write the script (you write it; no API key is needed)
 
-Write `~/.goldfelty-social/daily/shorts/<slug>/spec.json`. The worked example
-is `social/src/video/story-sample.json`, the $50M address-poisoning story.
+Write `~/.goldfelty-social/daily/shorts/<slug>/spec.json`. **Start from
+`social/src/video/story-sample-puzzle.json`**, the live v2 of the $50M story
+that opens on the puzzle. `story-sample.json` is the v1 that opened on a
+static card and got 15% stayed to watch; don’t copy its opening.
 The shape:
 
 ```json

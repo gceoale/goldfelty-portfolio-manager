@@ -18,7 +18,7 @@ const words = (s) => String(s).replace(/\*/g, '').split(/\s+/).filter(Boolean).l
 // Seconds a story beat holds before the voice stretches it.
 export function storyBeatSeconds(beat) {
   if (beat.kind === 'card') return beat.hook ? 2.4 : 2.0;
-  if (beat.kind === 'addresses') return 3.4;
+  if (beat.kind === 'addresses') return beat.hook ? 3.0 : 3.4;
   if (beat.kind === 'tx') return 3.0;
   if (beat.kind === 'demo') return DEMOS[beat.demo]?.click ? 3.8 : 3.2;
   return Math.min(3.4, Math.max(1.7, 1.3 + 0.3 * words(beat.text || '')));
@@ -58,8 +58,11 @@ export function normalizeStory(spec, { titleProblems }) {
     })
     .filter((b) => b.kind !== 'demo' || b.demo !== 'none');
 
-  if (beats[0]?.kind !== 'card') problems.push('A story opens on a card: the hook, with the number.');
-  else beats[0] = { ...beats[0], hook, big: hook[0], text: beats[0].text || hook[1] };
+  // The opening is the hook: a number card, or (what the niche rewards) the
+  // lookalike puzzle itself, visible on frame 0 under the two hook lines.
+  if (beats[0]?.kind === 'card') beats[0] = { ...beats[0], hook, big: hook[0], text: beats[0].text || hook[1] };
+  else if (beats[0]?.kind === 'addresses') beats[0] = { ...beats[0], hook, text: beats[0].text || hook.join(' ') };
+  else problems.push('A story opens on its hook: a card with the number, or the addresses puzzle.');
   if (!beats.some((b) => b.kind === 'demo')) problems.push('A story ends on what Goldfelty does: it needs a demo beat of the real app.');
   for (const b of beats.filter((x) => x.kind === 'addresses')) problems.push(...addressProblems(b.real, b.fake));
   for (const b of beats.filter((x) => x.kind === 'tx')) if (!b.amount) problems.push('A tx beat needs its amount.');

@@ -48,6 +48,11 @@ export const VOICE_START = { hook: 0.05, other: 0.12 };
 export const VOICE_TAIL = 0.3;
 // When, through an addresses beat, the fake's different middle lights up.
 export const ADDRESS_REVEAL = 0.55;
+// As the opening, the puzzle waits for its question to be asked first.
+export const OPENING_REVEAL = 0.8;
+export function revealAt(beat) {
+  return beat.hook ? OPENING_REVEAL : ADDRESS_REVEAL;
+}
 
 export function buildTimeline(spec, demos, { voice = [] } = {}) {
   let t = 0;
@@ -61,13 +66,13 @@ export function buildTimeline(spec, demos, { voice = [] } = {}) {
     const dur = Math.max(beatDuration(beat, demos), said ? speakAt + said.seconds + VOICE_TAIL : 0);
     if (said) spoken.push({ file: said.file, start: start + speakAt, end: start + speakAt + said.seconds, text: beat.say || '' });
     if (beat.kind === 'card') sfx.push({ sfx: i === 0 ? 'pop' : 'whoosh', at: start + (i === 0 ? 0 : 0.05) });
-    if (beat.kind === 'addresses') sfx.push({ sfx: 'pop', at: start + dur * ADDRESS_REVEAL });
+    if (beat.kind === 'addresses') sfx.push({ sfx: 'pop', at: start + dur * revealAt(beat) });
     if (beat.kind === 'tx') sfx.push({ sfx: 'click', at: start + 0.35 });
     // A hook is two lines; the player draws them one above the other.
     const lines = beat.hook ? beat.hook.map(parseWords) : null;
     const words = lines ? lines.flat() : parseWords(beat.text);
     const lead = beat.kind === 'demo' && beat.hook ? HOOK_LEAD : 0;
-    beats.push({ ...beat, index: i, start, end: start + dur, words, ...(lines ? { lines, lead } : {}) });
+    beats.push({ ...beat, index: i, start, end: start + dur, words, ...(lines ? { lines, lead } : {}), ...(beat.kind === 'addresses' ? { revealAt: revealAt(beat) } : {}) });
     if (beat.kind === 'type') sfx.push({ sfx: 'whoosh', at: start });
     if (beat.kind === 'demo') {
       // The hook beat has no entrance, so no whoosh for it.

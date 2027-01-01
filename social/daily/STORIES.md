@@ -26,11 +26,20 @@ the real app. The user asked for this on 2027-01-01.
   - no repeated openers
   - the Founding 100 sub-ask goes at the loop point.
 
-## The shape (20–32 seconds, every beat voiced)
+## The shape (20–28 seconds, every beat voiced)
 
-1. **Hook card:** the loss as a big number, plus a three-to-five-word punch.
-   The voice says the twist: “He lost fifty million dollars. He even sent a
-   test first.”
+**Lesson, 2027-01-01:** a static number card that opens with a statement
+got **15% stayed to watch**, and the user wants 60%+. So the opening must be
+a puzzle or a question the viewer plays along with, with something moving
+on frame 0.
+
+1. **The opening puzzle:** an `addresses` beat as the first beat, with the
+   hook above it (for example “ONE OF THESE / STOLE $50,000,000”). The voice
+   asks the question (“One of these addresses stole fifty million dollars.
+   Can you spot it?”), and the answer lands at about 3.5 s. For a story with
+   no lookalike, open on a `card` whose hook and spoken line are a
+   **question** (“WOULD YOU TYPE / YOUR 24 WORDS?”), never a plain
+   statement.
 2. **Setup:** when it happened and what the victim did right. Use a
    `card` with a time, or a `type` beat.
 3. **The trick:** an `addresses` puzzle, a `tx` receipt or a `card`. The
