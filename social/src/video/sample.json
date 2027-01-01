@@ -1,37 +1,29 @@
 {
-  "premise": "You don't have a portfolio, you have tabs.",
-  "title": "You don't have a portfolio. You have eleven tabs. #Shorts",
-  "description": "Every wallet you use, one total. Goldfelty is free. https://goldfelty.com",
+  "premise": "Four wallets, one number, even the one that can’t connect.",
+  "hook": { "top": "4 WALLETS.", "bottom": "1 NUMBER.." },
+  "title": "Even the wallet that can’t connect counts.. #Shorts",
+  "description": "Every wallet you use in one total, Exodus included (read-only). https://goldfelty.com",
+  "comment_question": "How many wallets do you check in a week? Comment a number.",
   "beats": [
     {
-      "kind": "type",
-      "text": "You don’t have a *portfolio.*",
-      "demo": "none"
-    },
-    {
-      "kind": "type",
-      "text": "You have *eleven tabs.*",
-      "demo": "none"
-    },
-    {
       "kind": "demo",
-      "text": "Connect your wallets *once.*",
-      "demo": "connect"
-    },
-    {
-      "kind": "demo",
-      "text": "Then close *all eleven.*",
+      "text": "",
       "demo": "one-total"
     },
     {
       "kind": "demo",
-      "text": "Even Exodus counts. *Read-only.*",
+      "text": "Even the one that *can’t connect.*",
       "demo": "exodus"
     },
     {
-      "kind": "end",
-      "text": "Every wallet. *One app.*",
+      "kind": "type",
+      "text": "Read-only. *Still counts.*",
       "demo": "none"
+    },
+    {
+      "kind": "demo",
+      "text": "Both fees, *before you send.*",
+      "demo": "send"
     }
   ]
 }

@@ -58,8 +58,8 @@ function claude() {
               'It locks itself when your screen locks.',
             ];
             body = {
-              x_posts: texts.map((t) => ({ text: `${t} (${++n})`, alternatives: [], basis: 'facts' })),
-              x_threads: [{ tweets: ['How locking works:', 'After idle time.', 'On sleep.'], basis: 'locking' }],
+              x_posts: texts.map((t) => ({ text: `FACT ${++n}.\nONE LINE.\n\n${t} (${n})`, alternatives: [], basis: 'facts' })),
+              x_threads: [{ tweets: [`LOCK ${++n}.\nWHEN YOU LEAVE.\n\nHow locking works:`, 'After idle time.', 'On sleep.'], basis: 'locking' }],
               reddit_posts: [],
               video_scripts: [],
             };

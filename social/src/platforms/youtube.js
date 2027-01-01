@@ -82,5 +82,36 @@ export async function publish(item, deps) {
     deps,
   );
   if (!done.ok || !done.json?.id) throw failure('Uploading to YouTube', done);
-  return { id: done.json.id, url: `https://youtu.be/${done.json.id}` };
+  const result = { id: done.json.id, url: `https://youtu.be/${done.json.id}` };
+  // The video is live now, so a comment that fails is noted, never thrown:
+  // throwing would mark the upload failed and invite a second upload.
+  if (item.content.commentQuestion) Object.assign(result, await postComment(result.id, item.content.commentQuestion, deps));
+  return result;
+}
+
+export const COMMENT_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
+
+// Posts the Short's comment question as the first comment on it. Needs the
+// force-ssl scope; sign-ins made before it was asked for are skipped.
+export async function postComment(videoId, text, deps) {
+  const scope = deps.tokens.load().youtube?.scope || '';
+  if (!scope.split(/\s+/).includes(COMMENT_SCOPE)) {
+    return { commentNote: 'Comment question not posted: connect YouTube again to allow comments.' };
+  }
+  try {
+    const res = await authed(
+      'youtube',
+      `${API}/commentThreads?part=snippet`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify({ snippet: { videoId, topLevelComment: { snippet: { textOriginal: text } } } }),
+      },
+      deps,
+    );
+    if (!res.ok || !res.json?.id) throw failure('Posting the comment question', res);
+    return { commentId: res.json.id };
+  } catch (err) {
+    return { commentNote: `Comment question not posted: ${err.message}` };
+  }
 }

@@ -1,0 +1,50 @@
+{
+  "format": "story",
+  "premise": "Open on the puzzle: one of two lookalike addresses stole $50M. Spot it, then the true story.",
+  "hook": {
+    "top": "ONE OF THESE",
+    "bottom": "STOLE $50,000,000"
+  },
+  "title": "One of these addresses stole $50 million.. #Shorts",
+  "description": "On 20 December 2025 a trader sent a 50 USDT test, then copied a lookalike address a scammer had planted in his history, and sent 49,999,950 USDT to it. Goldfelty compares every address you paste with the ones you’ve used in it, warns about lookalikes and keeps Send locked until you’ve checked.",
+  "comment_question": "Did you spot the fake before the reveal? YES or NO?",
+  "sources": [
+    "https://www.theblock.co/post/383423/crypto-trader-loses-50-million-address-poisoning-attack-offers-1-million-bounty-for-return",
+    "https://cointelegraph.com/news/address-poisoning-copy-paste-mistake-50m-usdt-loss",
+    "https://coinmarketcap.com/academy/article/usdt-holder-loses-dollar50-million-in-one-hour-after-address-poisoning-scam"
+  ],
+  "beats": [
+    {
+      "kind": "addresses",
+      "real": "0x7Be1a4C09d2E5f81B3c7D60e94aF2b58C1d39F2c",
+      "fake": "0x7Be13Dd71fE0a2c94B6e18F5d03Ab7C2e9a49F2c",
+      "say": "One of these addresses stole fifty million dollars. Can you spot it?"
+    },
+    {
+      "kind": "type",
+      "text": "He’d just sent a *$50 test.*",
+      "say": "December 2025. He’d just sent a fifty dollar test. Then a scammer sent dust from B."
+    },
+    {
+      "kind": "tx",
+      "text": "26 minutes *later.*",
+      "amount": "49,999,950 USDT",
+      "when": "3:32 UTC",
+      "to": "0x7Be1…9F2c",
+      "status": "Sent to B",
+      "say": "Twenty six minutes later, he copied B. Fifty million dollars. Gone."
+    },
+    {
+      "kind": "card",
+      "big": "$1,000,000",
+      "text": "A bounty to get it *back.*",
+      "say": "It went through Tornado Cash. He offered a million dollar bounty."
+    },
+    {
+      "kind": "demo",
+      "demo": "lookalike",
+      "text": "Lookalike? *Locked.*",
+      "say": "Goldfelty checks every address you paste. A lookalike? Send stays locked."
+    }
+  ]
+}

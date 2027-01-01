@@ -68,13 +68,17 @@ test('picking another opening keeps the old one as an option', () => {
 
 test('alternatives that break the rules are dropped from drafts', () => {
   const plan = {
-    x_posts: [{ text: 'Main version of a post.', alternatives: ['Good alternative.', 'Bad one @someone', 'y'.repeat(300)], basis: 'b' }],
+    x_posts: [{
+      text: 'MAIN.\nVERSION.\n\nMain version of a post.',
+      alternatives: ['GOOD.\nALTERNATIVE.\n\nGood alternative.', 'BAD.\nONE.\n\nBad one @someone', 'No hook at all.', 'USED.\nBEFORE.\n\nA hook we posted last week.', `Y.\nY.\n\n${'y'.repeat(300)}`],
+      basis: 'b',
+    }],
     x_threads: [],
     reddit_posts: [],
     video_scripts: [],
   };
-  const { drafts } = toDrafts(plan, { recent: [], counts: { xPosts: 1, xThreads: 0, redditPosts: 0, videoScripts: 0 }, redditTarget: 'u_g' });
-  assert.deepEqual(drafts[0].alternatives, ['Good alternative.']);
+  const { drafts } = toDrafts(plan, { recent: [], counts: { xPosts: 1, xThreads: 0, redditPosts: 0, videoScripts: 0 }, redditTarget: 'u_g', hooks: { x: ['Used!'] } });
+  assert.deepEqual(drafts[0].alternatives, ['GOOD.\nALTERNATIVE.\n\nGood alternative.']);
 });
 
 const posted = (id, text, metrics, postedAt = '2026-10-20T10:00:00') => ({

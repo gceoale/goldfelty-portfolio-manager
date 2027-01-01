@@ -37,7 +37,7 @@ const HELP = `goldfelty-social: posts and Shorts for Goldfelty's own accounts, o
   reject ID...                 Reject items
   done ID [--url URL]          Mark a manual item as done
   post ID --live               Post one approved item now (caps still apply)
-  video [--sample] [--format F] [--queue]
+  video [--sample | --spec FILE] [--army N] [--out DIR] [--format F] [--queue]
                                Write and render a funny Short now (--sample: the built-in
                                script, no Claude needed; --queue: add it for YouTube)
   attach ID [IMAGE...]         Put up to 4 images on an X post (none clears them)
@@ -110,6 +110,9 @@ async function main() {
       privacy: { type: 'string' },
       format: { type: 'string' },
       sample: { type: 'boolean', default: false },
+      spec: { type: 'string' },
+      army: { type: 'string' },
+      out: { type: 'string' },
       queue: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
@@ -192,13 +195,18 @@ async function main() {
       return;
     }
     case 'video': {
-      const spec = values.sample ? JSON.parse(fs.readFileSync(SAMPLE_VIDEO, 'utf8')) : null;
+      // --spec: a script written elsewhere (for example by a scheduled task),
+      // rendered as is. --army: the real subscriber count, for the
+      // "Founding 100" card at the loop point.
+      const specFile = values.spec || (values.sample ? SAMPLE_VIDEO : '');
+      const spec = specFile ? JSON.parse(fs.readFileSync(specFile, 'utf8')) : null;
+      if (spec && values.army !== undefined) spec.army = values.army;
       const client = spec ? null : makeClient(anthropicKey(deps.config));
-      const made = await makeVideo(deps, { client, spec, format: values.format || '' });
+      const made = await makeVideo(deps, { client, spec, format: values.format || '', ...(values.out ? { outDir: values.out } : {}) });
       console.log(`\n${made.file}\n"${made.spec.title}" · ${made.duration.toFixed(0)} seconds`);
       if (made.review) console.log(`Funny ${made.review.funny}/10, hook ${made.review.hook}/10, premium ${made.review.premium}/10: ${made.review.notes}`);
       if (values.queue) {
-        const item = app.addVideo(made.file, { title: made.spec.title, description: made.spec.description, premise: made.spec.premise, format: made.spec.format }, deps);
+        const item = app.addVideo(made.file, { title: made.spec.title, description: made.spec.description, premise: made.spec.premise, format: made.spec.format, hook: made.spec.hook, commentQuestion: made.spec.commentQuestion }, deps);
         console.log(`Queued ${item.id} as a draft. Approve it with: goldfelty-social approve ${item.id}`);
       }
       return;

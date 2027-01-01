@@ -37,8 +37,12 @@ function fakeClient({ reviews = (drafts) => drafts.map((d) => ({ id: d.id, publi
           } else {
             const topics = ['keys', 'checksums', 'Frame', 'Ledger', 'Solana', 'Tron', 'Bitcoin', 'Exodus', 'fees', 'locking'];
             body = {
-              x_posts: topics.map((t) => ({ text: `Unique point number ${++n} about ${t} handling in Goldfelty.`, alternatives: [`Sharper take ${n} on ${t}.`], basis: t })),
-              x_threads: [{ tweets: ['How Goldfelty locks itself:', 'After idle time.', 'On sleep and screen lock.'], basis: 'locking' }],
+              x_posts: topics.map((t) => ({
+                text: `POINT ${++n}.\n${t.toUpperCase()}.\n\nUnique point number ${n} about ${t} handling in Goldfelty.`,
+                alternatives: [`TAKE ${n}.\n${t.toUpperCase()}.\n\nSharper take ${n} on ${t}.`],
+                basis: t,
+              })),
+              x_threads: [{ tweets: [`LOCK ${++n}.\nWHEN YOU LEAVE.\n\nHow Goldfelty locks itself:`, 'After idle time.', 'On sleep and screen lock.'], basis: 'locking' }],
               reddit_posts: [{ title: 'Why the app never asks for a seed phrase', body: 'Long explanation of wallet approvals.', basis: 'safety' }, { title: 'Tracking Exodus read-only', body: 'How read-only address tracking works.', basis: 'wallets' }, { title: 'Checking release checksums', body: 'Steps to verify SHA256SUMS.', basis: 'safety' }],
               video_scripts: [],
             };

@@ -1,0 +1,61 @@
+{
+  "format": "story",
+  "premise": "A trader sent a test, then lost $50M to a lookalike address in his own history.",
+  "hook": {
+    "top": "$50,000,000",
+    "bottom": "ONE COPY. ONE PASTE."
+  },
+  "title": "He sent a test first. Still lost $50 million.. #Shorts",
+  "description": "On 20 December 2025 a trader sent a 50 USDT test, then copied a lookalike address a scammer had planted in his history, and sent 49,999,950 USDT to it. Goldfelty compares every address you paste with the ones you’ve used in it, warns about lookalikes and keeps Send locked until you’ve checked.",
+  "comment_question": "Would you have caught the fake? YES or NO?",
+  "sources": [
+    "https://www.theblock.co/post/383423/crypto-trader-loses-50-million-address-poisoning-attack-offers-1-million-bounty-for-return",
+    "https://cointelegraph.com/news/address-poisoning-copy-paste-mistake-50m-usdt-loss",
+    "https://coinmarketcap.com/academy/article/usdt-holder-loses-dollar50-million-in-one-hour-after-address-poisoning-scam"
+  ],
+  "beats": [
+    {
+      "kind": "card",
+      "say": "He lost fifty million dollars. He even sent a test first."
+    },
+    {
+      "kind": "card",
+      "big": "3:06 UTC",
+      "text": "A *$50* test.",
+      "say": "Three oh six. A fifty dollar test."
+    },
+    {
+      "kind": "type",
+      "text": "Then a stranger sends him *dust.*",
+      "say": "Then a stranger sends dust, from a lookalike address."
+    },
+    {
+      "kind": "addresses",
+      "text": "Which one would *you* copy?",
+      "real": "0x7Be1a4C09d2E5f81B3c7D60e94aF2b58C1d39F2c",
+      "fake": "0x7Be13Dd71fE0a2c94B6e18F5d03Ab7C2e9a49F2c",
+      "say": "Same start. Same end. Which would you copy?"
+    },
+    {
+      "kind": "tx",
+      "text": "26 minutes *later.*",
+      "amount": "49,999,950 USDT",
+      "when": "3:32 UTC",
+      "to": "0x7Be1…9F2c",
+      "status": "Not his address",
+      "say": "Twenty six minutes later, he copies the wrong one. Gone."
+    },
+    {
+      "kind": "card",
+      "big": "$1,000,000",
+      "text": "A bounty to get it *back.*",
+      "say": "It went through Tornado Cash. He offered a million dollar bounty."
+    },
+    {
+      "kind": "demo",
+      "demo": "lookalike",
+      "text": "Lookalike? *Locked.*",
+      "say": "Goldfelty checks every address you paste. A lookalike? Send stays locked."
+    }
+  ]
+}

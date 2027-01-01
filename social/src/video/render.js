@@ -1,5 +1,6 @@
 // Renders a timed script to a vertical MP4: the player page is drawn frame
 // by frame in a headless browser and piped into ffmpeg with the mixed audio.
+import { duckExpression } from './music.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,7 +71,7 @@ function pickMusic(dir, seed) {
 
 // Sound effects with your music (or the pad), mixed and loudness-normalised
 // for YouTube (-14 LUFS).
-export async function mixAudio({ ffmpeg, lines = [], sfxEvents, sfxFiles, duration, musicDir, seed, output, bed = null }) {
+export async function mixAudio({ ffmpeg, lines = [], sfxEvents, sfxFiles, duration, musicDir, seed, output, bed = null, track = null }) {
   const inputs = [];
   const chains = [];
   let n = 0;
@@ -85,12 +86,19 @@ export async function mixAudio({ ffmpeg, lines = [], sfxEvents, sfxFiles, durati
     chains.push(`[${n}:a]adelay=delays=${Math.round(e.at * 1000)}:all=1,volume=${LEVEL[e.sfx] ?? 0.4}[a${n}]`);
     n++;
   }
-  const music = pickMusic(musicDir, seed);
+  // A track cut to its drop, ducked under the voice-over.
+  if (track) {
+    inputs.push('-ss', track.start.toFixed(3), '-i', track.file);
+    const level = duckExpression(lines);
+    chains.push(`[${n}:a]aformat=sample_rates=48000:channel_layouts=mono,volume='${level}':eval=frame,afade=t=in:d=0.04,afade=t=out:st=${Math.max(0, duration - 0.35).toFixed(2)}:d=0.35[a${n}]`);
+    n++;
+  }
+  const music = track ? null : pickMusic(musicDir, seed);
   if (music) {
     inputs.push('-stream_loop', '-1', '-i', music);
     chains.push(`[${n}:a]aformat=sample_rates=48000:channel_layouts=mono,volume=0.3,afade=t=in:d=0.6,afade=t=out:st=${Math.max(0, duration - 1.2).toFixed(2)}:d=1.2[a${n}]`);
     n++;
-  } else if (bed) {
+  } else if (bed && !track) {
     inputs.push('-i', bed);
     chains.push(`[${n}:a]volume=0.5[a${n}]`);
     n++;
@@ -99,7 +107,7 @@ export async function mixAudio({ ffmpeg, lines = [], sfxEvents, sfxFiles, durati
   const labels = Array.from({ length: n }, (_, i) => `[a${i}]`).join('');
   const graph = `${chains.join(';')};${labels}amix=inputs=${n}:normalize=0:dropout_transition=0,apad,atrim=0:${duration.toFixed(3)},loudnorm=I=-14:TP=-1.5:LRA=11[out]`;
   await run(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', ...inputs, '-filter_complex', graph, '-map', '[out]', '-ar', '48000', '-ac', '2', '-c:a', 'aac', '-b:a', '192k', output], { maxBuffer: 1 << 24 });
-  return { music };
+  return { music: track ? track.file : music };
 }
 
 export async function launch() {
@@ -141,7 +149,10 @@ export async function renderFrames({ ffmpeg, html, audio, output, fps = FPS, onP
       '-i', audio,
       '-map', '0:v', '-map', '1:a',
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', String(fps),
-      '-c:a', 'copy', '-shortest', '-movflags', '+faststart',
+      // An exact length, not -shortest: with frames arriving slower than real
+      // time, -shortest ends the video early (it only buffers 10 s of the
+      // other stream), cutting the last seconds of the Short.
+      '-c:a', 'copy', '-t', (frames / fps).toFixed(3), '-movflags', '+faststart',
       output,
     ], { stdio: ['pipe', 'ignore', 'pipe'] });
     let stderr = '';

@@ -129,7 +129,7 @@ export function refreshNumbers(deps, opts) {
   return refreshMetrics(deps, PUBLISHERS, opts);
 }
 
-export function addVideo(file, { title, description = '', privacyStatus, premise, format, source = 'manual' }, deps) {
+export function addVideo(file, { title, description = '', privacyStatus, premise, format, hook, commentQuestion, source = 'manual' }, deps) {
   const abs = path.resolve(file);
   if (!fs.existsSync(abs)) throw new Error(`Can't find ${abs}.`);
   if (!youtube.videoType(abs)) throw new Error(`${path.basename(abs)} isn't a video type YouTube takes.`);
@@ -142,6 +142,8 @@ export function addVideo(file, { title, description = '', privacyStatus, premise
       description,
       privacyStatus: privacyStatus || deps.config.youtube.privacyStatus,
       ...(premise ? { premise, format } : {}),
+      ...(Array.isArray(hook) && hook.length ? { hook } : {}),
+      ...(commentQuestion ? { commentQuestion } : {}),
     },
     basis: premise ? `Made by goldfelty-social: ${premise}` : 'Your own video',
     source,
@@ -202,6 +204,7 @@ export async function publishOne(id, deps) {
     item.notBefore = undefined;
     appendLog(`posted ${item.id} (${item.platform}) ${result.url || ''}`);
     deps.log(`Posted to ${item.platform}: ${result.url || item.id}`);
+    if (result.commentNote) deps.log(result.commentNote);
   } else {
     if (error.partial) {
       item.result = error.partial;
