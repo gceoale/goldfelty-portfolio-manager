@@ -4,6 +4,7 @@
 // camera moves, and kinetic type on the brand background. No characters, no
 // narration. It opens on a two-line capitals hook over the real app, the
 // payoff lands by 5 seconds, and it cuts with no outro so it loops.
+import { normalizeStory } from './story.js';
 import { callClaude } from '../generate.js';
 import { hookProblems, isRepeatHook, isRepeatTitle, questionProblems, titlePhrase } from '../hook.js';
 import { DEMOS, DEMO_NAMES, demosForPrompt } from './demos.js';
@@ -163,6 +164,7 @@ export function titleProblems(title) {
 // Fixes what a model can get slightly wrong, and refuses what can't be fixed.
 // The errors are written for the writer: they go back to it as notes.
 export function normalizeSpec(spec) {
+  if (spec.format === 'story') return { ...normalizeStory(spec, { titleProblems }), army: armyCount(spec.army) };
   const hook = hookLines(spec.hook);
   const hookIssues = hookProblems(hook);
   if (hookIssues.length) throw new Error(hookIssues.join(' '));

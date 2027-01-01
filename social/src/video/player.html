@@ -68,6 +68,32 @@
   .founding .ft b { font-weight: 400; color: var(--gold); }
   .founding .dots i { position: absolute; border-radius: 50%; display: block; }
   .founding .you { position: absolute; left: 0; right: 0; top: 1390px; text-align: center; font-family: 'Instrument Serif', Georgia, serif; font-size: 112px; color: var(--ink); }
+  /* ---- story format ---- */
+  #stage.dark { background: #121110; }
+  #stage.dark #light { background: radial-gradient(1100px 900px at 50% 38%, rgba(219, 164, 51, 0.16), transparent 65%); }
+  #stage.dark #grain { opacity: 0.35; mix-blend-mode: screen; }
+  .card { position: absolute; left: 60px; right: 60px; text-align: center; }
+  .card .big { font-family: 'Instrument Serif', Georgia, serif; color: var(--gold-bright); line-height: 0.95; letter-spacing: -0.01em; }
+  .card .punch { font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif; font-weight: 900; color: #fff; letter-spacing: 0.02em; }
+  .dark .type { color: #f4efe4; }
+  .dark .type .em { color: var(--gold-bright); }
+  .addr { position: absolute; left: 70px; right: 70px; }
+  .addr .row { display: flex; align-items: flex-start; gap: 28px; margin-bottom: 46px; }
+  .addr .addr-tag { flex: none; width: 96px; height: 96px; border-radius: 22px; background: #2a2720; color: #f4efe4; font: 800 54px/96px -apple-system, 'Helvetica Neue', Arial, sans-serif; text-align: center; }
+  .addr .addr-tag.bad { background: #c0392b; color: #fff; }
+  .addr .hex { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 62px; line-height: 1.22; color: #f4efe4; letter-spacing: 0.02em; word-break: break-all; }
+  .addr .hex i { font-style: normal; }
+  .addr .hex i.diff { color: #ff5a4e; text-decoration: underline; text-decoration-thickness: 6px; text-underline-offset: 10px; }
+  .addr .note { position: absolute; left: 0; right: 0; top: 880px; text-align: center; font: 500 30px -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #8d877a; letter-spacing: 0.08em; text-transform: uppercase; }
+  .tx { position: absolute; left: 110px; right: 110px; top: 560px; background: #f7f4ee; border-radius: 34px; padding: 54px 56px; box-shadow: 0 40px 120px -20px rgba(0, 0, 0, 0.7); font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #17160f; }
+  .tx .h { font-size: 34px; font-weight: 700; color: #6b665b; letter-spacing: 0.06em; text-transform: uppercase; }
+  .tx .amt { font-family: 'Instrument Serif', Georgia, serif; font-size: 118px; line-height: 1.05; margin: 14px 0 26px; }
+  .tx .k { font-size: 30px; color: #6b665b; margin-top: 18px; }
+  .tx .v { font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 38px; word-break: break-all; }
+  .tx .pill { display: inline-block; margin-top: 34px; padding: 14px 28px; border-radius: 999px; background: #c0392b; color: #fff; font-size: 34px; font-weight: 800; }
+  /* word-by-word captions under the voice */
+  .cap { position: absolute; left: 50px; right: 50px; top: 1190px; text-align: center; font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif; font-weight: 900; font-size: 88px; line-height: 1.05; color: #fff; -webkit-text-stroke: 8px #000; paint-order: stroke fill; text-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); letter-spacing: 0.01em; }
+  .cap b { color: #f5b82e; font-weight: 900; }
 </style>
 </head>
 <body>
@@ -248,6 +274,88 @@ function foundingHTML(beat, lt) {
     `</div>`;
 }
 
+// ---- story format --------------------------------------------------------------------
+function fitSize(text, width, max, family, weight = '') {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = `${weight} 100px ${family}`.trim();
+  const w = Math.max(1, ctx.measureText(text).width);
+  return Math.min(max, Math.floor((width * 100) / (w * 1.04)));
+}
+
+// A big number and a line: the hook (two capital lines) or a beat of the story.
+function cardHTML(beat, lt, dur) {
+  const pop = back(lt / 0.28);
+  const scale = lerp(1.16, 1, pop);
+  const exit = inCubic((lt - (dur - 0.18)) / 0.18);
+  const big = beat.big || '';
+  const bigSize = fitSize(big, 900, beat.hook ? 250 : 210, "'Instrument Serif'");
+  let html = `<div class="card" style="top:${beat.hook ? 420 : 470}px;transform:scale(${scale});opacity:${1 - exit}">`;
+  if (big) html += `<div class="big" style="font-size:${bigSize}px">${esc(big)}</div>`;
+  if (beat.hook) {
+    const punch = beat.hook[1];
+    html += `<div class="punch" style="font-size:${fitSize(punch, 900, 120, "-apple-system, 'Helvetica Neue', Arial, sans-serif", '900')}px;margin-top:34px">${esc(punch)}</div>`;
+  }
+  html += `</div>`;
+  if (!beat.hook && beat.words.length) html += typeHTML(beat.words, lt, dur, typeSize(beat.words, false), (big ? 470 + bigSize + 60 : 560), 'center');
+  return html;
+}
+
+function hexHTML(addr, against, reveal) {
+  return [...addr].map((c, i) => {
+    const differs = reveal && against && c.toLowerCase() !== (against[i] || '').toLowerCase();
+    return `<i${differs ? ' class="diff"' : ''}>${esc(c)}</i>`;
+  }).join('');
+}
+
+// Two addresses, same start and end. Which one is the thief's? Then the
+// difference lights up.
+function addressesHTML(beat, lt, dur) {
+  const reveal = lt >= dur * DATA.timeline.reveal;
+  const rows = [['A', beat.real, null], ['B', beat.fake, beat.real]];
+  const rowHTML = rows.map(([tag, addr, against], i) => {
+    const k = expo((lt - 0.1 - i * 0.18) / 0.45);
+    const bad = reveal && against;
+    return `<div class="row" style="opacity:${k};transform:translateY(${(1 - k) * 40}px)"><div class="addr-tag${bad ? ' bad' : ''}">${bad ? '✕' : tag}</div><div class="hex">${hexHTML(addr, against, reveal)}</div></div>`;
+  }).join('');
+  return typeHTML(beat.words, lt, dur, typeSize(beat.words, false), 250, 'center') +
+    `<div class="addr" style="top:560px">${rowHTML}<div class="note">Illustration</div></div>`;
+}
+
+// The transaction, rebuilt from the reports: amount, where it went, when.
+function txHTML(beat, lt, dur) {
+  const k = back(lt / 0.35);
+  return typeHTML(beat.words, lt, dur, typeSize(beat.words, false), 250, 'center') +
+    `<div class="tx" style="transform:scale(${lerp(0.86, 1, k)});opacity:${clamp(lt / 0.15)}">` +
+    `<div class="h">Sent${beat.when ? ' · ' + esc(beat.when) : ''}</div>` +
+    `<div class="amt">${esc(beat.amount)}</div>` +
+    (beat.to ? `<div class="k">To</div><div class="v">${esc(beat.to)}</div>` : '') +
+    (beat.status ? `<div class="pill">${esc(beat.status)}</div>` : '') +
+    `</div>`;
+}
+
+// Captions: the spoken line, a few words at a time, the current word in gold.
+function captionHTML(t, top = 1190) {
+  const line = DATA.timeline.lines.find((l) => t >= l.start && t < l.end + 0.15);
+  if (!line || !line.text) return '';
+  const ws = line.text.split(/\s+/).filter(Boolean);
+  const weight = ws.map((w) => w.length + 2);
+  const total = weight.reduce((a, b) => a + b, 0);
+  const k = clamp((t - line.start) / Math.max(0.01, line.end - line.start));
+  let acc = 0, cur = ws.length - 1;
+  for (let i = 0; i < ws.length; i++) { acc += weight[i] / total; if (k < acc) { cur = i; break; } }
+  // Chunks of up to 3 words and about 16 characters.
+  const chunks = [];
+  let chunk = [];
+  ws.forEach((w, i) => {
+    const len = chunk.reduce((a, j) => a + ws[j].length + 1, 0) + w.length;
+    if (chunk.length && (chunk.length >= 3 || len > 16)) { chunks.push(chunk); chunk = []; }
+    chunk.push(i);
+  });
+  if (chunk.length) chunks.push(chunk);
+  const shown = chunks.find((c) => c.includes(cur)) || chunks[chunks.length - 1];
+  return `<div class="cap" style="top:${top}px">${shown.map((i) => (i === cur ? `<b>${esc(ws[i])}</b>` : esc(ws[i]))).join(' ')}</div>`;
+}
+
 const images = [];
 window.ready = async () => {
   const srcs = [...Object.values(A.screens), A.logo];
@@ -264,14 +372,21 @@ window.renderAt = (t) => {
   const lt = t - beat.start;
   const dur = beat.end - beat.start;
   const root = $('scene');
-  if (beat.kind === 'type') {
+  // Story beats play on a dark stage; the app keeps its own light one.
+  $('stage').classList.toggle('dark', tl.story && beat.kind !== 'demo');
+  if (beat.kind === 'card') root.innerHTML = cardHTML(beat, lt, dur);
+  else if (beat.kind === 'addresses') root.innerHTML = addressesHTML(beat, lt, dur);
+  else if (beat.kind === 'tx') root.innerHTML = txHTML(beat, lt, dur);
+  else if (beat.kind === 'type') {
     // No logo in the first 3 seconds.
-    root.innerHTML = `<div class="mark" style="opacity:${0.85 * clamp((t - 3) / 0.4)}"><img src="${A.logo}">Goldfelty</div>` +
+    root.innerHTML = (tl.story ? '' : `<div class="mark" style="opacity:${0.85 * clamp((t - 3) / 0.4)}"><img src="${A.logo}">Goldfelty</div>`) +
       typeHTML(beat.words, lt, dur, typeSize(beat.words, true), 'middle');
   }
   else if (beat.kind === 'demo') root.innerHTML = demoHTML(beat, lt, dur);
   else if (beat.kind === 'founding') root.innerHTML = foundingHTML(beat, lt);
   else root.innerHTML = endHTML(beat, lt);
+  // Over the app, the captions sit lower, clear of what the camera shows.
+  if (beat.kind !== 'founding') root.innerHTML += captionHTML(t, beat.kind === 'demo' ? 1430 : 1190);
 };
 </script>
 </body>

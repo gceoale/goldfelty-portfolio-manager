@@ -50,84 +50,75 @@ subscribers gained, and `hours_after_post`.
 - **Also read** “Current subscribers” on the dashboard. That exact number is
   today’s `army`. Never guess it or round it.
 
-## 3. Pick today’s angle
+## 3. Pick today’s story
 
-- **Source:** use the table in `social/HOOKS.md`, or a new angle from
-  `social/src/facts-default.md`.
-- **Only what can be shown:** the Short maker can show only these real app
-  scenes (see `social/src/video/demos.js` for exactly what each one shows):
-  - `connect`: picking a wallet
-  - `one-total`: wallets adding up to one total
-  - `send`: a send with both fees
-  - `exodus`: tracking a wallet that can’t connect
-  - `dark`: dark mode
-  - `wallets`: the wallet list (no click, so never first)
+Every Short is a **true crypto-theft story** that ends on what Goldfelty
+does about it. Read `social/daily/STORIES.md` first: it has the shape, the
+only allowed Goldfelty tie-ins and the bank of verified stories.
+
+- Pick a story from the bank that hasn’t run in the last 14 days (check
+  `published.json`). If none is left, research a new one as STORIES.md says,
+  and add it there first.
+- The hook’s first line and the title’s first phrase must differ from the
+  last 10 in `published.json`.
+- The Goldfelty ending uses one of the app scenes in
+  `social/src/video/demos.js`, as the tie-in table says:
   - `lookalike`: the lookalike-address warning, with Send locked
-  - `search`: Cmd+K search
-  - `big-send`: 0.47% on a $12,000 send (still, so never first)
-  - `bitcoin`: a BTC send, with the fee in the same transaction
+  - `lock`: the lock screen, which says Goldfelty never holds your keys
+  - `connect`: connecting a wallet
+  - `send`: a send that shows both fees
   - `ledger`: connecting a Ledger over USB
-  - `lock`: locking the app
-
-  Pick an angle those scenes can prove. Never promise something on screen
-  that isn’t in them.
-- **No repeats:** the hook’s first line and the title’s first phrase must
-  differ from the last 10 in `published.json`. The angle must differ from
-  the last 3.
+  - `search`, `bitcoin`, `big-send`, `one-total`, `exodus`, `dark` and
+    `wallets` exist too
 
 ## 4. Write the script (you write it; no API key is needed)
 
-Write `~/.goldfelty-social/daily/shorts/<slug>/spec.json`:
+Write `~/.goldfelty-social/daily/shorts/<slug>/spec.json`. The worked example
+is `social/src/video/story-sample.json`, the $50M address-poisoning story.
+The shape:
 
 ```json
 {
-  "premise": "one line: what the viewer learns",
-  "hook": { "top": "5 WALLETS.", "bottom": "1 NUMBER.." },
+  "format": "story",
+  "premise": "one line",
+  "hook": { "top": "$50,000,000", "bottom": "ONE COPY. ONE PASTE." },
   "title": "a stakes line, not the brand.. #Shorts",
-  "description": "2–3 plain sentences of what the video shows. https://goldfelty.com",
-  "comment_question": "How many wallets do you check in a week? Comment a number.",
+  "description": "2–3 plain sentences: what happened, and what Goldfelty does. https://goldfelty.com",
+  "comment_question": "Would you have caught the fake? YES or NO?",
+  "sources": ["https://… (two or more)"],
   "beats": [
-    { "kind": "demo", "text": "", "demo": "one-total", "say": "Four wallets. One number." },
-    { "kind": "demo", "text": "Even the one that *can’t connect.*", "demo": "exodus", "say": "Even Exodus, which can’t connect. Paste the address, it counts." },
-    { "kind": "type", "text": "Read-only. *Still counts.*", "demo": "none", "say": "Read-only. Still in your total." }
+    { "kind": "card", "say": "the spoken hook" },
+    { "kind": "card", "big": "3:06 UTC", "text": "A *$50* test.", "say": "…" },
+    { "kind": "type", "text": "…", "say": "…" },
+    { "kind": "addresses", "text": "Which one would *you* copy?", "real": "0x…", "fake": "0x…", "say": "…" },
+    { "kind": "tx", "text": "26 minutes *later.*", "amount": "49,999,950 USDT", "when": "3:32 UTC", "to": "0x7Be1…9F2c", "status": "Not his address", "say": "…" },
+    { "kind": "demo", "demo": "lookalike", "text": "Lookalike? *Locked.*", "say": "what Goldfelty really does, one sentence" }
   ]
 }
 ```
 
-**Every beat has a `say` line: the voice-over.** The user won’t watch a
-Short with no voice (2027-01-01).
+The maker refuses a script that breaks any of these:
 
-- The first beat’s line is the hook, spoken: it starts on frame 0.
-- At most 12 words per line, in short spoken bursts. Contractions are fine.
-- It says what the screen shows, a little more than the on-screen text,
-  never something else. The on-screen text is the short version of the
-  line.
-- The same facts rules apply to every spoken word.
-- The maker makes the voice with Fish Audio, using the key in
-  `~/.goldfelty-social/.env`. It stretches a beat to fit its line, and
-  refuses a Short that runs past about 16.5 s: shorten the lines if it
-  does.
-- The music is picked automatically from `~/.goldfelty-social/music` (Pixabay
-  tracks only), cut so its drop hits right after the spoken hook, and ducked
-  under the voice. Never add other songs.
+- **Hook:** two ALL-CAPS lines. The first is the number; the second is a
+  punch of three to five words.
+- **Card first:** the first beat is a `card` (the hook); the maker fills it in.
+- **Voice:** every beat has a `say` line of at most 16 words.
+- **Sources:** at least two https sources.
+- **The real app:** at least one `demo` beat. End on it.
+- **Addresses:** an `addresses` beat shares the first 6 and last 4
+  characters between real and fake. These are illustrations (the video says
+  so); never present them as the victim’s real addresses.
+- **Length:** 18–32 s before the voice. With the voice, about 25–30 s is
+  right; over about 36 s it’s refused, so shorten the spoken lines.
+- **Title:** a stakes line. It never names Goldfelty.
 
-Rules (the maker refuses scripts that break the first five):
-
-- **Hook:** two ALL-CAPS lines, at most about 28 characters each, with a
-  concrete count or a dare. It has to be literally true.
-- **Beat 1** is a demo with a click or a screen change (not `wallets` or `big-send`), and
-  its text stays empty.
-- **Length:** 12–14 seconds before the voice stretches it (up to about
-  16.5 s with the voice). The payoff lands by about 5 s. No outro and no
-  call to action on screen.
-- **Title:** a stakes line. It never names Goldfelty or a version.
-- **Description:** plain sentences, ending with the link. The maker puts the
-  comment question on the first line itself.
-- **Facts:** every claim comes from `facts-default.md`. No prices, returns or
-  advice, no urgency, no invented numbers, no “audited”, no “signed”.
-- **Not AI slop.** No “game-changer”, “revolutionary”, “unlock”, “seamless”,
-  “dive in”, “in today’s world” or rocket emoji. Short, concrete, a bit
-  dry. Read every line aloud; if it sounds like an ad, cut it.
+Also:
+- **Facts:** only what the sources agree on. Round amounts the way the
+  sources do.
+- **The Goldfelty line:** only the tie-in table’s wording. No “would have
+  saved him”.
+- **Not AI slop:** no “game-changer”, “unlock”, “dive in” or “in today’s
+  world”. Read each line aloud; if it sounds like an ad, cut it.
 
 ## 5. Render (CPU-heavy: this task is allowed to)
 
@@ -150,11 +141,11 @@ Then check the result:
   ~/randoms/hypnosis/.venv/bin/python -c "import wave,numpy as np;from faster_whisper import WhisperModel as M;w=wave.open('/tmp/gf-mix.wav');a=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(np.float32)/32768;print(' '.join(s.text for s in M('small.en',device='cpu',compute_type='int8').transcribe(a,language='en')[0]))"
   ```
 
-- **Stills:** extract and look at frames at 0.1 s, 1 s, about 5 s and
-  0.4 s into the card:
+- **Stills:** extract and look at a frame from every beat, plus one right
+  after the addresses reveal and one 0.4 s into the Founding card:
   `ffmpeg -ss <t> -i <mp4> -frames:v 1 <png>`.
-  The hook must be readable on frame 0, the first action must land by
-  about 1 s, and the card must read clearly.
+  The hook must be readable on frame 0, the captions must never cover the
+  number or the receipt, and the card must read clearly.
 - **Fix, don’t skip:** if something’s wrong, fix the spec and render again.
 - **Size:** the upload must be under 10 MB. If the mp4 is bigger, run
   `ffmpeg -i in.mp4 -c:v libx264 -crf 26 -preset slow -c:a copy out.mp4`.

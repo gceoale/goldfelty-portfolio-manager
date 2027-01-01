@@ -11,6 +11,7 @@ import { writeVideo, normalizeSpec, MAX_SECONDS } from './script.js';
 import { buildTimeline } from './timeline.js';
 import { speak, fishKey } from './voice.js';
 import { loadTracks, pickTrack, musicStart } from './music.js';
+import { STORY_MAX_SECONDS } from './story.js';
 import { DEMOS, loadAssets } from './demos.js';
 import { findFfmpeg, makeSfx, makeBed, mixAudio, playerHtml, renderFrames } from './render.js';
 
@@ -55,8 +56,9 @@ export async function makeVideo(deps, { client, spec, format = '', log = deps.lo
   }
   const timeline = buildTimeline(finalSpec, DEMOS, { voice });
   const spoken = timeline.beats.filter((b) => b.kind !== 'founding').at(-1).end;
-  if (spoken > MAX_SECONDS + VOICE_SLACK) {
-    throw new Error(`With the voice-over the Short runs ${spoken.toFixed(1)} seconds; keep it under ${MAX_SECONDS + VOICE_SLACK}. Shorten the spoken lines.`);
+  const cap = finalSpec.format === 'story' ? STORY_MAX_SECONDS + VOICE_SLACK + 1.5 : MAX_SECONDS + VOICE_SLACK;
+  if (spoken > cap) {
+    throw new Error(`With the voice-over the Short runs ${spoken.toFixed(1)} seconds; keep it under ${cap}. Shorten the spoken lines.`);
   }
   // A track cut so its drop lands on the payoff.
   const picked = pickTrack(loadTracks(musicDir), finalSpec.title, recentTracks);
