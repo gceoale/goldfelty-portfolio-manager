@@ -439,16 +439,15 @@ function makeWalletBackend() {
     if (msg.type() === 'error' || /Content Security Policy/i.test(msg.text())) problems.push(`console: ${msg.text()}`)
   })
   page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`))
+  let cdp = null
   if (SCALE === 1) {
     await page.setViewportSize({ width: 1240, height: 800 })
   } else {
-    // Same 1240x800 layout, drawn at SCALE times the pixels: a bigger
-    // window with the page zoomed to match.
-    await app.evaluate(({ BrowserWindow }, scale) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      win.setContentSize(1240 * scale, 800 * scale)
-      win.webContents.setZoomFactor(scale)
-    }, SCALE)
+    // Same 1240x800 layout, drawn at SCALE times the pixels. Emulated rather
+    // than a bigger window: a window can't be larger than the screen it's on.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 800))
+    cdp = await page.context().newCDPSession(page)
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1240, height: 800, deviceScaleFactor: SCALE, mobile: false })
     await page.waitForTimeout(300)
   }
   await page.waitForLoadState('domcontentloaded')
@@ -460,16 +459,21 @@ function makeWalletBackend() {
     if (CLEAN) await page.evaluate(hide, true)
     if (SCALE === 1) await page.screenshot({ path: path.join(OUT, `${name}.png`) })
     else {
-      // Playwright crops to its own idea of the viewport; Electron grabs the window.
-      const png = await app.evaluate(async ({ BrowserWindow }) =>
-        (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).toPNG().toString('base64')
-      )
-      fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(png, 'base64'))
+      // At the emulated density: 1240x800 times SCALE.
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' })
+      fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'))
     }
     if (CLEAN) await page.evaluate(hide, false)
     console.log('  shot', name)
   }
   const step = (text) => console.log(`• ${text}`)
+  // Where things sit in the 1240x800 layout, for the Short maker's scenes
+  // (social/src/video/demos.js). Written next to the screenshots.
+  const boxes = {}
+  const mark = async (name, locator) => {
+    const b = await locator.boundingBox()
+    if (b) boxes[name] = [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]
+  }
 
   // ---- setup ---------------------------------------------------------------
   step('welcome and terms')
@@ -596,6 +600,20 @@ function makeWalletBackend() {
   await shot('07b-overview-chart')
   await page.mouse.move(5, 790)
 
+  step('the Cmd/Ctrl+K search finds pages, wallets and actions')
+  await mark('palette-button', page.locator('.sidebar').getByRole('button', { name: /Search/ }).first())
+  await page.locator('.sidebar').getByRole('button', { name: /Search/ }).first().click()
+  const palette = page.getByRole('dialog', { name: 'Search Goldfelty' })
+  await palette.waitFor()
+  await shot('07c-palette-open')
+  await page.locator('.palette-input').fill('send')
+  await page.getByRole('option').first().waitFor()
+  assert.ok((await page.getByRole('option').count()) > 0, 'the search finds something for "send"')
+  await mark('palette', palette)
+  await shot('07d-palette-results')
+  await page.keyboard.press('Escape')
+  await palette.waitFor({ state: 'hidden' })
+
   step('send, with a choice of wallet and the fee shown')
   await page.getByRole('button', { name: 'Send', exact: true }).first().click()
   await page.locator('#send-asset').waitFor()
@@ -655,6 +673,30 @@ function makeWalletBackend() {
     const short = exact - BigInt(bigFee.value)
     assert.ok(short >= 0n && short <= wei / 1_000_000n, `fee ${bigFee.value} vs ${exact}`)
     await page.getByRole('button', { name: 'Done' }).click()
+  }
+
+  step('a lookalike of an address already used is stopped, not sent')
+  {
+    // Same start and end as RECIPIENT, which was paid above: address poisoning.
+    const LOOKALIKE = '0x1111' + '9'.repeat(32) + '1111'
+    await page.getByRole('button', { name: 'Send', exact: true }).first().click()
+    await page.locator('#send-asset').selectOption('ETH')
+    await page.locator('.route', { hasText: 'on Ethereum' }).click()
+    await page.locator('#send-to').fill(LOOKALIKE)
+    await page.locator('#send-amount').fill('0.25')
+    await mark('review-button', page.getByRole('button', { name: 'Review' }))
+    await shot('09c-lookalike-form')
+    await page.getByRole('button', { name: 'Review' }).click()
+    const danger = page.getByText(/This address looks like 0x1111…1111/)
+    await danger.waitFor({ timeout: 15_000 })
+    const sendButton = page.getByRole('button', { name: /Send with Rabby Wallet/ })
+    assert.equal(await sendButton.isDisabled(), true, 'a lookalike can’t be sent without ticking the check')
+    await mark('lookalike-warning', danger)
+    await shot('09d-lookalike-warning')
+    assert.equal(backend.state.sent.length, 4, 'nothing more was sent')
+    await page.locator('#send-to').fill('')
+    await page.getByRole('button', { name: 'Overview', exact: true }).click()
+    await page.locator('table.holdings').waitFor()
   }
 
   step('receive, wallet, activity, settings')
@@ -720,6 +762,8 @@ function makeWalletBackend() {
   assert.equal((await page.evaluate((url) => window.goldfelty.settings.update({ customRpc: { 56: url } }), rpcFor(56))).ok, true)
   const onCount = async () => Number(/\((\d+) of/.exec(await networks.locator('.group-title').textContent())[1])
   const onBefore = await onCount()
+  await mark('scan-button', networks.getByRole('button', { name: 'Scan now' }))
+  await shot('13l2-networks')
   await networks.getByRole('button', { name: 'Scan now' }).click()
   await networks.getByText(/^Turned on .*BNB Smart Chain/).waitFor({ timeout: 120_000 })
   assert.equal(await onCount(), onBefore + 1)
@@ -772,6 +816,8 @@ function makeWalletBackend() {
   const holdingRow = (symbol) => page.locator('table.holdings > tbody > tr', { has: page.locator('.holding-name strong', { hasText: new RegExp(`^${symbol}$`) }) })
   // 0.4 POL at $0.40: worth less than $1.
   await holdingRow('POL').waitFor()
+  await mark('hide-small-button', page.getByRole('button', { name: 'Hide small balances' }))
+  await shot('13f1-overview-small-shown')
   await page.getByRole('button', { name: 'Hide small balances' }).click()
   await page.getByRole('button', { name: 'Show 1 small balance' }).waitFor()
   assert.equal(await holdingRow('POL').count(), 0, 'the tiny balance is gone')
@@ -838,6 +884,7 @@ function makeWalletBackend() {
   await page.locator('#send-amount').fill('0.02')
   await page.getByRole('button', { name: 'Review' }).click()
   await page.getByText('Goldfelty fee (0.5%)').waitFor({ timeout: 15_000 })
+  await mark('send-btc-button', page.getByRole('button', { name: /Send with UniSat/ }))
   await shot('13h-send-btc-review')
   await page.getByRole('button', { name: /Send with UniSat/ }).click()
   await page.getByRole('heading', { name: 'Sent' }).waitFor({ timeout: 20_000 })
@@ -882,6 +929,7 @@ function makeWalletBackend() {
   await shot('15-send-dark')
 
   step('lock, a wrong password, unlock')
+  await mark('lock-button', page.locator('.sidebar-foot').getByRole('button', { name: 'Lock' }))
   await page.locator('.sidebar-foot').getByRole('button', { name: 'Lock' }).click()
   await page.getByRole('button', { name: 'Unlock' }).waitFor()
   await shot('16-locked')
@@ -901,6 +949,7 @@ function makeWalletBackend() {
     ['Ledger', 'Nano S Plus'],
     ['Trezor', 'Safe 5']
   ]) {
+    await mark(`${name.toLowerCase()}-button`, page.getByRole('button', { name: new RegExp(`^${name}\\s.*${model}`) }))
     await page.getByRole('button', { name: new RegExp(`^${name}\\s.*${model}`) }).click()
     await page.getByRole('heading', { name: `Connect a ${name}` }).waitFor()
     await page.getByRole('button', { name: 'Find my accounts' }).click()
@@ -933,6 +982,8 @@ function makeWalletBackend() {
     assert.ok(!raw.toLowerCase().includes(userKey.address.slice(2).toLowerCase()), `${f} must not contain the wallet address`)
     assert.ok(!raw.includes('alice@example.com'), `${f} must not contain the email`)
   }
+
+  fs.writeFileSync(path.join(OUT, 'boxes.json'), JSON.stringify(boxes, null, 2))
 
   await browser.close()
   await app.close()

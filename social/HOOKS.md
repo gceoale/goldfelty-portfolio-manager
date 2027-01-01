@@ -50,11 +50,13 @@ Each stake is literally true. Each Goldfelty claim is in
 
 | Hook (frame 0) | What happens by 5 s | Title |
 |---|---|---|
-| SEND TO THIS ADDRESS. / I DARE YOU.. | paste a lookalike address, and the warning appears | This address looks like yours.. |
+| SEND TO THIS ADDRESS. / I DARE YOU.. | `lookalike`: click Review, the red warning appears and Send stays locked | This address looks like yours.. |
 | 5 WALLETS. / 1 NUMBER.. | MetaMask, Phantom, Ledger… connect, and one total appears | Why open 5 wallet apps?.. |
 | WRONG NETWORK? / IT SWITCHES FIRST.. | start a send on Base, and the wallet switches before signing | The wallet switched by itself.. |
 | EXODUS WON’T CONNECT? / TRACK IT ANYWAY.. | paste the address, and it shows up read-only beside the rest | It can’t connect. I tracked it anyway.. |
-| IS THIS DOWNLOAD REAL? / 1 COMMAND.. | run `shasum -a 256 -c`, and it says OK | Check any download in 1 command.. |
+| CMD+K. / ANY WALLET, ANY TOKEN.. | `search`: click Search, type “send”, every token to send appears | 1 shortcut. Every screen.. |
+| $12,000 SEND? / 0.47% FEE.. | `big-send`: the fee breakdown, 0.5% then 0.3% above $10,000 | The fee drops on big sends.. |
+| YOUR LEDGER. / KEYS NEVER LEAVE IT.. | `ledger`: click Ledger, the USB steps appear | It signs on the Ledger, not here.. |
 | YOUR KEYS. / NEVER OURS.. | approve in the wallet, not the app | Who actually holds your keys.. |
 
 Pinned-comment questions: “How many wallets are you juggling? Comment the

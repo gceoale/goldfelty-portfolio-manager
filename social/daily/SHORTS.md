@@ -49,11 +49,22 @@ subscribers gained, and `hours_after_post`.
 - **Source:** use the table in `social/HOOKS.md`, or a new angle from
   `social/src/facts-default.md`.
 - **Only what can be shown:** the Short maker can show only these real app
-  scenes: `connect`, `one-total`, `send`, `exodus`, `dark`, `wallets` (see
-  `social/src/video/demos.js`). Pick an angle those scenes can prove. Never
-  promise something on screen that isn’t in them. For example, “SEND TO THIS
-  ADDRESS / I DARE YOU” needs a lookalike-warning scene, which doesn’t exist
-  yet, so skip it.
+  scenes (see `social/src/video/demos.js` for exactly what each one shows):
+  - `connect`: picking a wallet
+  - `one-total`: wallets adding up to one total
+  - `send`: a send with both fees
+  - `exodus`: tracking a wallet that can’t connect
+  - `dark`: dark mode
+  - `wallets`: the wallet list (no click, so never first)
+  - `lookalike`: the lookalike-address warning, with Send locked
+  - `search`: Cmd+K search
+  - `big-send`: 0.47% on a $12,000 send (still, so never first)
+  - `bitcoin`: a BTC send, with the fee in the same transaction
+  - `ledger`: connecting a Ledger over USB
+  - `lock`: locking the app
+
+  Pick an angle those scenes can prove. Never promise something on screen
+  that isn’t in them.
 - **No repeats:** the hook’s first line and the title’s first phrase must
   differ from the last 10 in `published.json`. The angle must differ from
   the last 3.
@@ -81,7 +92,7 @@ Rules (the maker refuses scripts that break the first five):
 
 - **Hook:** two ALL-CAPS lines, at most about 28 characters each, with a
   concrete count or a dare. It has to be literally true.
-- **Beat 1** is a demo with a click or a screen change (not `wallets`), and
+- **Beat 1** is a demo with a click or a screen change (not `wallets` or `big-send`), and
   its text stays empty.
 - **Length:** 12–14 seconds. The payoff lands by about 5 s. No outro and no
   call to action on screen.
