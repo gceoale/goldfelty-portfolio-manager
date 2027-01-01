@@ -209,7 +209,17 @@ export function normalizeSpec(spec) {
     description: `${commentQuestion}\n\n${description}`,
     commentQuestion,
     beats,
+    army: armyCount(spec.army),
   };
+}
+
+// The subscriber count for the "Founding 100" card at the loop point, read
+// from Studio just before the render. Null (no card) unless it's a real
+// whole number.
+export function armyCount(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 export async function writeVideo(

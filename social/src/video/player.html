@@ -63,6 +63,11 @@
   .end .url { position: absolute; left: 0; right: 0; top: 1186px; text-align: center; font-size: 46px; font-weight: 600; letter-spacing: 0.01em; }
   .end .url b { position: absolute; left: 50%; top: 66px; height: 5px; background: var(--gold-bright); border-radius: 3px; }
   .end .small { position: absolute; left: 0; right: 0; top: 1290px; text-align: center; font-size: 30px; color: var(--ink-2); }
+  .founding { position: absolute; inset: 0; background: var(--bg); }
+  .founding .ft { position: absolute; left: 0; right: 0; top: 250px; text-align: center; font-family: 'Instrument Serif', Georgia, serif; font-size: 104px; line-height: 1.02; letter-spacing: 0.01em; color: var(--ink); }
+  .founding .ft b { font-weight: 400; color: var(--gold); }
+  .founding .dots i { position: absolute; border-radius: 50%; display: block; }
+  .founding .you { position: absolute; left: 0; right: 0; top: 1390px; text-align: center; font-family: 'Instrument Serif', Georgia, serif; font-size: 112px; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -202,6 +207,38 @@ function endHTML(beat, lt) {
     `</div>`;
 }
 
+// The sub-ask at the loop point: 100 slots, one gold dot per real
+// subscriber, the next slot glowing. Kept above y = 1500 so the Shorts
+// title and buttons don't cover it.
+function foundingHTML(beat, lt) {
+  const pop = back(lt / 0.35);
+  const n = beat.army;
+  const filled = beat.filled;
+  const cols = 10, gap = 74, size = 46;
+  const left = 540 - ((cols - 1) * gap) / 2;
+  const top = 640;
+  let dots = '';
+  for (let i = 0; i < 100; i++) {
+    const x = left + (i % cols) * gap;
+    const y = top + Math.floor(i / cols) * gap;
+    if (i < filled) {
+      const k = back((lt - 0.12 - Math.min(i, 30) * 0.006) / 0.22);
+      dots += `<i style="left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px;background:var(--gold-bright);transform:scale(${k})"></i>`;
+    } else if (i === filled) {
+      const pulse = 1 + 0.18 * Math.sin(lt * 9);
+      dots += `<i style="left:${x - size / 2}px;top:${y - size / 2}px;width:${size}px;height:${size}px;border:5px dashed var(--gold-bright);box-sizing:border-box;transform:scale(${pulse});box-shadow:0 0 34px 8px rgba(219,164,51,0.55)"></i>`;
+    } else {
+      dots += `<i style="left:${x - 9}px;top:${y - 9}px;width:18px;height:18px;background:rgba(23,22,15,0.13)"></i>`;
+    }
+  }
+  const you = n >= 100 ? `YOU = #${n + 1}` : `YOU = DOT #${n + 1}`;
+  return `<div class="founding" style="opacity:${clamp(lt / 0.12)}">` +
+    `<div class="ft" style="transform:scale(${lerp(0.85, 1, pop)})">SUBSCRIBE TO JOIN<br><b>THE FOUNDING 100</b></div>` +
+    `<div class="dots">${dots}</div>` +
+    `<div class="you" style="transform:scale(${lerp(0.85, 1, back((lt - 0.2) / 0.35))})">${you}</div>` +
+    `</div>`;
+}
+
 const images = [];
 window.ready = async () => {
   const srcs = [...Object.values(A.screens), A.logo];
@@ -224,6 +261,7 @@ window.renderAt = (t) => {
       typeHTML(beat.words, lt, dur, typeSize(beat.words, true), 'middle');
   }
   else if (beat.kind === 'demo') root.innerHTML = demoHTML(beat, lt, dur);
+  else if (beat.kind === 'founding') root.innerHTML = foundingHTML(beat, lt);
   else root.innerHTML = endHTML(beat, lt);
 };
 </script>

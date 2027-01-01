@@ -63,8 +63,20 @@ export function buildTimeline(spec, demos) {
     if (beat.kind === 'end') sfx.push({ sfx: 'chime', at: start + 0.2 });
     t += dur;
   });
+  // The sub-ask sits where retention is already spent: the loop point.
+  if (Number.isInteger(spec.army) && spec.army >= 0) {
+    const army = Math.min(spec.army, FOUNDING_SLOTS);
+    beats.push({ kind: 'founding', index: beats.length, start: t, end: t + FOUNDING_SECONDS, army: spec.army, filled: army, words: [] });
+    sfx.push({ sfx: 'chime', at: t + 0.1 });
+    t += FOUNDING_SECONDS;
+  }
   return { duration: t, beats, sfx, demo: DEMO };
 }
+
+// "Founding 100": every subscriber is one gold dot (the logo's dot) in a
+// grid of 100, and the next slot glows. Symbolic only.
+export const FOUNDING_SLOTS = 100;
+export const FOUNDING_SECONDS = 1.6;
 
 // When the first action (click or screen change) lands, in seconds from the
 // start, or null if the first beat has none.
