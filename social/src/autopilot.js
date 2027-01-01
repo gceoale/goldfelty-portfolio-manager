@@ -66,8 +66,10 @@ Approve a draft only if all of these hold:
 - It isn't hype, clickbait or a vague announcement, and it says something specific that a reader would find useful or interesting. A weak post does more harm than no post.
 - It wouldn't embarrass the maker if a sceptical reader quoted it.
 - It isn't a near-repeat of a recent post.
+- An X post (or a thread's first post) opens with a two-line ALL-CAPS hook, and that hook is literally true from the facts sheet alone. A hook that stretches a fact, hints at prices, gains or danger, or promises more than the post delivers is clickbait: reject it.
+- A closing question, if there is one, is a genuine question we would want answered, not bait ("like if you agree", "tag a friend").
 
-For an X post with alternatives, choose the strongest version: 0 for the main text, 1 or 2 for an alternative. For anything else choose 0.
+For an X post with alternatives, choose the strongest version whose hook is true: 0 for the main text, 1 or 2 for an alternative. For anything else choose 0.
 Give a short reason for every verdict.`;
 
 const REVIEW_SCHEMA = {
@@ -269,7 +271,15 @@ export async function autopilotStep(deps, { app, client, makeVideo = defaultMake
       const made = await makeVideo(deps, { client, log: deps.log });
       const item = app.addVideo(
         made.file,
-        { title: made.spec.title, description: made.spec.description, premise: made.spec.premise, format: made.spec.format, source: 'autopilot' },
+        {
+          title: made.spec.title,
+          description: made.spec.description,
+          premise: made.spec.premise,
+          format: made.spec.format,
+          hook: made.spec.hook,
+          commentQuestion: made.spec.commentQuestion,
+          source: 'autopilot',
+        },
         deps,
       );
       app.approveItem(item.id, deps);

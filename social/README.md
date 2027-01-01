@@ -146,25 +146,36 @@ Automation); X asks for that on accounts run by software.
 
 ## Shorts
 
-Every day autopilot makes a 15 to 22 second vertical video that looks like
-a product film, not a meme:
+Every day autopilot makes a 12 to 14 second vertical video that looks like
+a product film, not a meme, in a "hook" format:
 
-1. Claude writes a few lines of copy: one dry, true observation about life
-   with too many crypto wallets, resolved by the app. Big serif type on
-   Goldfelty's warm off-white, then real moments in the app.
+1. Claude writes it. Frame 0 is a two-line ALL-CAPS hook at the top over a
+   sharp shot of the real app, held about 2.5 seconds ("4 WALLETS. / 1
+   NUMBER..", "WRONG NETWORK? / IT SWITCHES FIRST.."). The hook promises a
+   concrete outcome and must be literally true from `facts.md`. The first
+   click or screen change lands within a second, the payoff by about 5
+   seconds, and then it cuts with no end card, so it loops. The title is a
+   stakes line, never the brand or a version.
 2. A second pass, as a tough creative director, scores it for wit, for the
    hook and for not reading like AI marketing, and checks every claim
    against `facts.md`. Anything short of the bar is rewritten (up to three
-   tries).
+   tries). So is a hook whose first line, or a title whose first phrase,
+   matches one of the last 10 Shorts. X posts open with the same kind of
+   hook, and one whose first line matches the last 10 X posts is dropped.
 3. It's animated: type rising out of a mask in Instrument Serif (the
-   site's font), the real app in a Mac window with camera moves, a cursor
-   that clicks through a real flow (connecting a wallet, sending, tracking
-   Exodus, the total adding up), and an end card with goldfelty.com.
-   1080×1920, 30 fps.
-4. Sound design comes with it: cursor clicks, soft whooshes on the cuts, a
-   chime on the end card, and a quiet ambient pad underneath. No voice-over.
-5. It's queued and uploaded as a Short. Views, likes and comments feed into
-   the next script.
+   site's font), the real app in a Mac window with camera moves, and a
+   cursor that clicks through a real flow (connecting a wallet, sending,
+   tracking Exodus, the total adding up). 1080×1920, 30 fps.
+4. Sound design comes with it: cursor clicks, soft whooshes on the cuts and
+   a quiet ambient pad underneath. No voice-over.
+5. It's queued and uploaded as a Short. Its comment question ("How many
+   wallets do you check in a week? Comment a number.") is the first line of
+   the description and is posted as the first comment. YouTube's API can't
+   pin comments, so pin it in YouTube Studio. Posting the comment needs the
+   `youtube.force-ssl` permission: run `connect youtube` again once to grant
+   it (the dashboard's sign-in at api.goldfelty.com asks only for upload and
+   read, so in the cloud the comment is skipped with a note until that asks
+   for it too). Views, likes and comments feed into the next script.
 
 Try it without spending anything on Claude:
 
@@ -219,8 +230,9 @@ disconnect x|reddit|youtube
 Things that help reach without looking like spam, and what this app does for
 each:
 
-- **First line does the work.** Drafts lead with the concrete point (a step, a
-  limitation, a decision and its reason). Each X post comes with two other
+- **First line does the work.** X posts open with a two-line capitals hook
+  built only from `facts.md` ("125 NETWORKS. / ONE TOTAL."), then the concrete
+  point, and end on one genuine question. Each X post comes with two other
   openings; pick the strongest with *Use this*.
 - **A mix of formats.** Each batch mixes how-tos, myth versus fact,
   behind-the-build notes, checklists people save, release notes and honest

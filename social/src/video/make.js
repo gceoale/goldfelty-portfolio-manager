@@ -6,6 +6,7 @@ import { dataPath, appendLog } from '../store.js';
 import { loadFacts } from '../generate.js';
 import { loadQueue } from '../queue.js';
 import { score } from '../metrics.js';
+import { recentHooks, recentTitles } from '../hook.js';
 import { writeVideo, normalizeSpec } from './script.js';
 import { buildTimeline } from './timeline.js';
 import { DEMOS, loadAssets } from './demos.js';
@@ -29,7 +30,7 @@ export function videoHistory(items) {
       .slice(0, 6)
       .join('\n')
     : '';
-  return { recentPremises, lessons };
+  return { recentPremises, recentHooks: recentHooks(items, 'youtube'), recentTitles: recentTitles(items, 'youtube'), lessons };
 }
 
 export async function makeVideo(deps, { client, spec, format = '', log = deps.log, outDir = dataPath('videos/made') } = {}) {
@@ -37,8 +38,8 @@ export async function makeVideo(deps, { client, spec, format = '', log = deps.lo
   let finalSpec = spec ? normalizeSpec(spec) : null;
   let review = null;
   if (!finalSpec) {
-    const { recentPremises, lessons } = videoHistory(loadQueue().items);
-    ({ spec: finalSpec, review } = await writeVideo(client, { config, facts: loadFacts(), recentPremises, lessons, format, log }));
+    const history = videoHistory(loadQueue().items);
+    ({ spec: finalSpec, review } = await writeVideo(client, { config, facts: loadFacts(), ...history, format, log }));
   }
   const ffmpeg = await findFfmpeg(config);
   const timeline = buildTimeline(finalSpec, DEMOS);

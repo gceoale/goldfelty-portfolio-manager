@@ -9,6 +9,13 @@ export const DEMO = {
   after: 2.75, // camera reaches the result
 };
 
+// The hook beat (the first one) starts this far into its demo: frame 0 is
+// the app already settled and sharp, and the click or screen change lands
+// within a second (at 0.9 s or 0.7 s).
+export const HOOK_LEAD = 0.8;
+// How long the hook holds, with and without a click.
+export const HOOK_HOLD = { click: 3.0, still: 2.5 };
+
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 // "Every wallet. *One app.*" -> words, with the starred ones marked.
@@ -28,6 +35,7 @@ export function parseWords(text) {
 export function beatDuration(beat, demos) {
   const n = parseWords(beat.text).length;
   if (beat.kind === 'type') return clamp(1.3 + 0.3 * n, 1.7, 3.4);
+  if (beat.kind === 'demo' && beat.hook) return demos[beat.demo]?.click ? HOOK_HOLD.click : HOOK_HOLD.still;
   if (beat.kind === 'demo') return demos[beat.demo]?.click ? 3.8 : 3.2;
   return 3.0;
 }
@@ -39,17 +47,32 @@ export function buildTimeline(spec, demos) {
   spec.beats.forEach((beat, i) => {
     const start = t;
     const dur = beatDuration(beat, demos);
-    const words = parseWords(beat.text);
-    beats.push({ ...beat, index: i, start, end: start + dur, words });
+    // A hook is two lines; the player draws them one above the other.
+    const lines = beat.hook ? beat.hook.map(parseWords) : null;
+    const words = lines ? lines.flat() : parseWords(beat.text);
+    const lead = beat.kind === 'demo' && beat.hook ? HOOK_LEAD : 0;
+    beats.push({ ...beat, index: i, start, end: start + dur, words, ...(lines ? { lines, lead } : {}) });
     if (beat.kind === 'type') sfx.push({ sfx: 'whoosh', at: start });
     if (beat.kind === 'demo') {
-      sfx.push({ sfx: 'whoosh', at: start + 0.35 });
+      // The hook beat has no entrance, so no whoosh for it.
+      if (!lead) sfx.push({ sfx: 'whoosh', at: start + 0.35 });
       const d = demos[beat.demo];
-      if (d?.click) sfx.push({ sfx: 'click', at: start + DEMO.click });
-      else if (d && d.from !== d.to) sfx.push({ sfx: 'pop', at: start + DEMO.swap });
+      if (d?.click) sfx.push({ sfx: 'click', at: start + DEMO.click - lead });
+      else if (d && d.from !== d.to) sfx.push({ sfx: 'pop', at: start + DEMO.swap - lead });
     }
     if (beat.kind === 'end') sfx.push({ sfx: 'chime', at: start + 0.2 });
     t += dur;
   });
   return { duration: t, beats, sfx, demo: DEMO };
+}
+
+// When the first action (click or screen change) lands, in seconds from the
+// start, or null if the first beat has none.
+export function firstActionAt(timeline, demos) {
+  const b = timeline.beats[0];
+  const d = b?.kind === 'demo' ? demos[b.demo] : null;
+  if (!d) return null;
+  if (d.click) return b.start + DEMO.click - (b.lead || 0);
+  if (d.from !== d.to) return b.start + DEMO.swap - (b.lead || 0);
+  return null;
 }

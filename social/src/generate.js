@@ -7,6 +7,7 @@ import { dataPath, ensureDataDir } from './store.js';
 import { itemText, problems, redditTarget } from './queue.js';
 import { isNearDuplicate } from './text.js';
 import { learnings } from './metrics.js';
+import { hookFromText, hookProblems, isRepeatHook, questionProblems, recentHooks } from './hook.js';
 
 const DEFAULT_FACTS = fileURLToPath(new URL('./facts-default.md', import.meta.url));
 
@@ -30,16 +31,26 @@ Facts: everything you say about Goldfelty must come from the facts sheet in the 
 
 Never: give financial or investment advice, predict prices or returns, use urgency or fear ("before it's too late"), tag or mention other accounts (@), reply to or address anyone, use more than two hashtags, or use clickbait.
 
+The hook (every X post, the first post of every thread, and a video's on-screen text):
+- Open with a two-line hook in ALL CAPS: two short lines, at most 5 words and 28 characters each, that contrast with each other. Each line on its own line, then a blank line, then the rest. For example:
+  5 WALLETS.
+  1 SCREEN.
+  Others in the same spirit: "125 NETWORKS. / ONE TOTAL.", "YOUR KEYS. / NEVER OURS."
+- Build the hook ONLY from facts on the facts sheet, and make it literally true as written. If a number is in the hook, it must be on the sheet. No hook about prices, gains, losses or getting rich, no deadlines, no fear-mongering. A concrete, true stake is fine (a count, or a dare the app then answers on screen). A hook that stretches a fact or promises more than the post delivers is clickbait: don't write it.
+- Don't reuse the first line of any hook listed in <recent_hooks>, and give every item in a batch its own hook.
+- Right after the hook, pay it off with the concrete fact behind it.
+- End each X post, and the last post of each thread, with one genuine question for our followers that they can answer in a word or a number, like "How many wallets do you check in a week? Reply with a number." Ask only what we'd really want to know. Never "like if you agree", and never ask people to tag anyone.
+
 Style: clear and specific, like a good changelog or a helpful forum answer. Short sentences. No hype words ("revolutionary", "game-changer"). Emoji sparingly or not at all.
 
 What makes a post travel (use these; they are about being worth sharing, not about tricks):
-- The first line carries the point. Someone who reads only that line should learn something or want the next line. Lead with the concrete thing (a step, a number from the facts sheet, a surprising limitation, a decision and its reason), never with "Excited to announce" or a vague question.
+- The hook carries the point. Someone who reads only the hook should learn something or want the next line. Build it from the concrete thing (a step, a number from the facts sheet, a surprising limitation, a decision and its reason), never from "Excited to announce" or a vague question.
 - Concrete beats general: name the wallet, the network, the command, the screen.
 - Mix angles across a batch, at most one of each per batch where you can: a how-to in steps; a myth versus fact about self-custody or wallets that the facts sheet supports; a behind-the-build note (why something works the way it does, a tradeoff we chose); a release or change note; a short checklist people would save; an honest limitation and what to do about it; a genuine question to our own followers about what they want next (only when we would actually use the answers).
 - Threads: post 1 promises something specific ("How to check a download in 3 commands:"), each later post delivers one piece, the last post sums up and links.
-- Reddit: write it like the best answer in a thread, useful even to someone who never installs anything. Title states what the reader gets.
-- Video scripts: the first 5 seconds show the result, then how.
-- For each single X post, also write two alternative versions with a different first line (same facts), so the reviewer can pick the strongest.
+- Reddit: write it like the best answer in a thread, useful even to someone who never installs anything. Title states what the reader gets, in normal case (no hook).
+- Video scripts: 12 to 14 seconds. Frame 0 is the hook, big at the top, over a clear, sharp shot of the real app, held about 2.5 seconds; no logo, poster or title card in the first 3 seconds. The first click or screen change lands within about 1 second. For video the hook promises a concrete, true outcome, ideally with a count or a dare ("SEND TO THIS ADDRESS. / I DARE YOU.." before the lookalike-address warning appears, "WRONG NETWORK? / IT SWITCHES FIRST.."), never a picture-phrase without stakes. The payoff (the feature visibly doing its thing) lands by about 5 seconds and holds about a second. Then cut: no outro, no call to action, no question on screen, so it loops. The title is a stakes line ("This address looks like yours.."), never the brand or a version number. The comment question goes as the first line of the description and as the first comment.
+- For each single X post, also write two alternative versions with a different hook (same facts), so the reviewer can pick the strongest.
 
 For each item, fill "basis" with the facts-sheet points it relies on, in a few words, so the reviewer can check it.`;
 
@@ -91,11 +102,12 @@ const SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'script', 'description', 'basis'],
+        required: ['title', 'script', 'description', 'comment_question', 'basis'],
         properties: {
           title: { type: 'string' },
           script: { type: 'string' },
           description: { type: 'string' },
+          comment_question: { type: 'string' },
           basis: { type: 'string' },
         },
       },
@@ -105,7 +117,7 @@ const SCHEMA = {
 
 export class GenerationError extends Error {}
 
-export function buildPrompt({ facts, recent, counts, focus, lessons = [] }) {
+export function buildPrompt({ facts, recent, counts, focus, lessons = [], hooks = [] }) {
   const recentBlock = recent.length
     ? recent.map((t) => `- ${t.replace(/\s+/g, ' ').slice(0, 280)}`).join('\n')
     : '(nothing yet)';
@@ -128,11 +140,16 @@ These were written or posted recently. Cover different ground: a different featu
 ${recentBlock}
 </already_written>
 
+<recent_hooks>
+First lines of our last hooks. Don't open with any of these again, in any case or punctuation.
+${hooks.length ? hooks.map((h) => `- ${h}`).join('\n') : '(none yet)'}
+</recent_hooks>
+
 Write:
-- ${counts.xPosts} single X posts, each at most 270 characters (a link counts as 23).
-- ${counts.xThreads} X thread(s) of 3 to 6 posts, each post at most 270 characters. The first post should make sense on its own.
+- ${counts.xPosts} single X posts, each at most 270 characters (a link counts as 23), hook included.
+- ${counts.xThreads} X thread(s) of 3 to 6 posts, each post at most 270 characters. The first post opens with the hook and should make sense on its own.
 - ${counts.redditPosts} Reddit post(s) for Goldfelty's own profile: a clear title, and a body of 120 to 400 words in Markdown that helps the reader even if they never install anything.
-- ${counts.videoScripts} short video script(s) of 45 to 90 seconds, for the maker to record as a screen recording with voice-over: say what's on screen in [brackets]. Include a YouTube title (at most 90 characters) and description (2 to 4 sentences, ending with https://goldfelty.com).
+- ${counts.videoScripts} YouTube Short script(s) of 12 to 14 seconds, for the maker to record as a screen recording: say what's on screen in [brackets], with the two-line hook as on-screen text at the top from frame 0, the first action within a second and the payoff by 5 seconds. Include a YouTube title (at most 90 characters, a stakes line), a description (2 to 4 sentences, ending with https://goldfelty.com; the comment question is added above it for you), and the comment question.
 ${focus ? `\nFocus this batch on: ${focus}\n` : ''}`;
 }
 
@@ -189,19 +206,35 @@ export async function callClaude(client, { model, effort, system, prompt, schema
   }
 }
 
+// Why an X post's opening can't be used: a hook of the wrong shape, or one
+// whose first line was used in the last 10 X posts (or earlier in this batch).
+export function hookIssue(text, usedFirstLines) {
+  const hook = hookFromText(text);
+  const issues = hookProblems(hook);
+  if (issues.length) return issues.join(' ');
+  if (isRepeatHook(hook, usedFirstLines)) return `the hook’s first line "${hook[0]}" repeats one of the last 10 posts or this batch`;
+  return '';
+}
+
 // Turns Claude's reply into queue drafts. Drafts that break the rules or
-// repeat recent posts are dropped and reported, not queued.
-export function toDrafts(plan, { recent, redditTarget: target, counts }) {
+// repeat recent posts are dropped and reported, not queued. `hooks` holds the
+// first lines of recent hooks per platform (see recentHooks).
+export function toDrafts(plan, { recent, redditTarget: target, counts, hooks = {} }) {
   const drafts = [];
   const dropped = [];
   const seen = [...recent];
+  const xHooks = [...(hooks.x || [])];
   const consider = (item) => {
     const issues = problems(item);
     const text = itemText(item);
+    const opening = item.platform === 'x' ? (item.kind === 'thread' ? item.content.tweets[0] : item.content.text) : null;
+    const hookWhy = opening === null ? '' : hookIssue(opening || '', xHooks);
     if (issues.length) dropped.push({ item, reason: issues.join(' ') });
+    else if (hookWhy) dropped.push({ item, reason: hookWhy });
     else if (isNearDuplicate(text, seen)) dropped.push({ item, reason: 'too close to a recent post' });
     else {
       seen.push(text);
+      if (opening !== null) xHooks.push(hookFromText(opening)[0]);
       drafts.push(item);
     }
   };
@@ -211,6 +244,7 @@ export function toDrafts(plan, { recent, redditTarget: target, counts }) {
       .map((t) => t.trim())
       .filter((t) => t && t !== p.text.trim())
       .filter((t) => !problems({ platform: 'x', kind: 'post', content: { text: t } }).length)
+      .filter((t) => !hookIssue(t, hooks.x || []))
       .slice(0, 2);
     consider({ platform: 'x', kind: 'post', content: { text: p.text.trim() }, alternatives, basis: p.basis });
   }
@@ -231,10 +265,16 @@ export function toDrafts(plan, { recent, redditTarget: target, counts }) {
     });
   }
   for (const v of (plan.video_scripts || []).slice(0, counts.videoScripts)) {
+    // The comment question opens the description; the maker also posts and
+    // pins it as the first comment, so the script says so.
+    const question = String(v.comment_question || '').trim();
+    const ok = question && !questionProblems(question).length;
+    const script = v.script.trim() + (ok ? `\n\n[Post and pin as the first comment] ${question}` : '');
+    const description = ok ? `${question}\n\n${v.description.trim()}` : v.description.trim();
     consider({
       platform: 'youtube',
       kind: 'script',
-      content: { title: v.title.trim(), script: v.script.trim(), description: v.description.trim() },
+      content: { title: v.title.trim(), script, description },
       basis: v.basis,
     });
   }
@@ -248,15 +288,17 @@ export async function generate({ client, config, facts, queue, counts = DEFAULT_
     .filter((i) => i.status !== 'rejected')
     .slice(-40)
     .map(itemText);
+  const hooks = { x: recentHooks(queue.items, 'x'), youtube: recentHooks(queue.items, 'youtube') };
   const plan = await callClaude(client, {
     model: config.model,
     effort: config.effort,
     system: SYSTEM,
-    prompt: buildPrompt({ facts, recent, counts, focus, lessons: learnings(queue.items) }),
+    prompt: buildPrompt({ facts, recent, counts, focus, lessons: learnings(queue.items), hooks: [...hooks.x, ...hooks.youtube] }),
   });
   return toDrafts(plan, {
     recent,
     counts,
+    hooks,
     redditTarget: redditUser ? `u_${redditUser}` : 'u_YOUR_USERNAME',
   });
 }

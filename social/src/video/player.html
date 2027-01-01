@@ -107,6 +107,18 @@ function typeHTML(words, lt, dur, size, top, align = 'left') {
   return `<div class="type" style="${place};font-size:${size}px;text-align:${align}">${html}</div>`;
 }
 
+// The two-line hook at the top of the first beat: big centred capitals, the
+// second line in gold. Already in place on frame 0 (no rise-in), it leaves
+// with the beat.
+function hookHTML(lines, lt, dur) {
+  const chars = Math.max(1, ...lines.map((l) => l.map((x) => x.w).join(' ').length));
+  const size = Math.min(150, Math.floor(896 / (chars * 0.62)));
+  const second = (lines[1] || []).map((x) => ({ ...x, em: true }));
+  const shown = 2; // shifts the rise-in into the past, so every word is up at lt = 0
+  return typeHTML(lines[0], lt + shown, dur + shown, size, 150, 'center') +
+    typeHTML(second, lt + shown, dur + shown, size, 150 + Math.round(size * 1.08), 'center');
+}
+
 // ---- the app window and its camera ---------------------------------------------
 const CH = 40;
 const CENTER = [540, 1110];
@@ -133,7 +145,11 @@ function toScreen(c, x, y) {
 
 const CURSOR = `<svg viewBox="0 0 28 28" width="46" height="46"><path d="M6 3 L6 22 L10.6 17.6 L13.6 24.4 L16.6 23.1 L13.7 16.5 L20 16.5 Z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 
-function demoHTML(beat, lt, dur) {
+function demoHTML(beat, beatLt, beatDur) {
+  // The hook beat starts part-way into its demo (see HOOK_LEAD).
+  const lead = beat.lead || 0;
+  const lt = beatLt + lead;
+  const dur = beatDur + lead;
   const demo = A.demos[beat.demo];
   const c = cameraAt(demo, lt);
   const enter = expo(lt / D.enter);
@@ -147,7 +163,7 @@ function demoHTML(beat, lt, dur) {
     `<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>Goldfelty</span></div>` +
     `<div class="shot"><img src="${A.screens[demo.from]}" style="opacity:${1 - k}"><img src="${A.screens[demo.to]}" style="opacity:${k}"></div></div>`;
   html += `<div id="fade"></div>`;
-  html += typeHTML(beat.words, lt, dur, typeSize(beat.words, false), 250);
+  html += beat.lines ? hookHTML(beat.lines, beatLt, beatDur) : typeHTML(beat.words, lt, dur, typeSize(beat.words, false), 250);
   if (demo.click) {
     const target = toScreen(cameraAt(demo, D.click), demo.click[0], demo.click[1]);
     const start = [940, 1820];
@@ -203,7 +219,8 @@ window.renderAt = (t) => {
   const dur = beat.end - beat.start;
   const root = $('scene');
   if (beat.kind === 'type') {
-    root.innerHTML = `<div class="mark" style="opacity:${0.85 * clamp(t / 0.4)}"><img src="${A.logo}">Goldfelty</div>` +
+    // No logo in the first 3 seconds.
+    root.innerHTML = `<div class="mark" style="opacity:${0.85 * clamp((t - 3) / 0.4)}"><img src="${A.logo}">Goldfelty</div>` +
       typeHTML(beat.words, lt, dur, typeSize(beat.words, true), 'middle');
   }
   else if (beat.kind === 'demo') root.innerHTML = demoHTML(beat, lt, dur);

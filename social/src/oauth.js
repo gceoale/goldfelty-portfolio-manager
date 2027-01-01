@@ -32,7 +32,8 @@ export const PLATFORMS = {
     label: 'YouTube',
     authorizeUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
     tokenUrl: 'https://oauth2.googleapis.com/token',
-    scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly',
+    // force-ssl lets it post the comment question under its own Shorts.
+    scope: 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.force-ssl',
     pkce: true,
     authParams: { access_type: 'offline', prompt: 'consent' },
   },

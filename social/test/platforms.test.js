@@ -6,6 +6,7 @@ import { makeTestDeps, freshToken, tmpHome } from './helpers.js';
 import * as x from '../src/platforms/x.js';
 import * as reddit from '../src/platforms/reddit.js';
 import * as youtube from '../src/platforms/youtube.js';
+import { PLATFORMS } from '../src/oauth.js';
 
 test('X threads chain each post as a reply to the one before', async () => {
   let id = 100;
@@ -130,6 +131,72 @@ test('YouTube uploads in two steps: start a session, then send the file', async 
   assert.equal(meta.status.privacyStatus, 'unlisted');
   assert.equal(meta.status.selfDeclaredMadeForKids, false);
   assert.equal(calls[1].body.size, 2048);
+});
+
+function uploadRoutes(commentReply) {
+  return [
+    {
+      method: 'POST',
+      match: 'https://www.googleapis.com/upload/youtube/v3/videos',
+      reply: () => ({ headers: { Location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=XYZ' }, json: {} }),
+    },
+    { method: 'PUT', match: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=XYZ', reply: () => ({ json: { id: 'vid123' } }) },
+    ...(commentReply ? [{ method: 'POST', match: 'https://www.googleapis.com/youtube/v3/commentThreads', reply: commentReply }] : []),
+  ];
+}
+
+const withScope = (scope) => freshToken({ scope });
+const FULL_SCOPE = `https://www.googleapis.com/auth/youtube.upload ${youtube.COMMENT_SCOPE}`;
+
+test('a Short’s comment question is posted as its first comment after the upload', async () => {
+  const home = tmpHome();
+  const file = path.join(home, 'short.mp4');
+  fs.writeFileSync(file, Buffer.alloc(64, 1));
+  const { deps, calls } = makeTestDeps({
+    tokens: { youtube: withScope(FULL_SCOPE) },
+    routes: uploadRoutes(() => ({ json: { id: 'c1' } })),
+  });
+  const question = 'How many wallets do you check in a week? Comment a number.';
+  const out = await youtube.publish({ kind: 'video', content: { file, title: 'T', description: `${question}\n\nD`, commentQuestion: question } }, deps);
+  assert.equal(out.url, 'https://youtu.be/vid123');
+  assert.equal(out.commentId, 'c1');
+  const comment = calls.find((c) => c.url.includes('commentThreads'));
+  assert.equal(comment.url, 'https://www.googleapis.com/youtube/v3/commentThreads?part=snippet');
+  assert.deepEqual(JSON.parse(comment.body), { snippet: { videoId: 'vid123', topLevelComment: { snippet: { textOriginal: question } } } });
+});
+
+test('a failed or unpermitted comment never fails the upload', async () => {
+  const home = tmpHome();
+  const file = path.join(home, 'short.mp4');
+  fs.writeFileSync(file, Buffer.alloc(64, 1));
+  const item = { kind: 'video', content: { file, title: 'T', commentQuestion: 'Which wallet next? Comment its name.' } };
+
+  // Signed in before comments were asked for: no request, a note instead.
+  const old = makeTestDeps({ tokens: { youtube: withScope('https://www.googleapis.com/auth/youtube.upload') }, routes: uploadRoutes() });
+  const a = await youtube.publish(item, old.deps);
+  assert.equal(a.url, 'https://youtu.be/vid123');
+  assert.match(a.commentNote, /connect YouTube again/);
+  assert.ok(!old.calls.some((c) => c.url.includes('commentThreads')));
+
+  // YouTube refuses the comment: still posted, with the reason noted.
+  const refused = makeTestDeps({
+    tokens: { youtube: withScope(FULL_SCOPE) },
+    routes: uploadRoutes(() => ({ status: 403, json: { error: { message: 'Comments are disabled' } } })),
+  });
+  const b = await youtube.publish(item, refused.deps);
+  assert.equal(b.id, 'vid123');
+  assert.match(b.commentNote, /Comments are disabled/);
+
+  // No question: no comment request at all.
+  const none = makeTestDeps({ tokens: { youtube: withScope(FULL_SCOPE) }, routes: uploadRoutes() });
+  const c = await youtube.publish({ kind: 'video', content: { file, title: 'T' } }, none.deps);
+  assert.equal(c.commentId, undefined);
+  assert.equal(c.commentNote, undefined);
+});
+
+test('YouTube sign-in asks for permission to comment', () => {
+  assert.match(PLATFORMS.youtube.scope, /youtube\.force-ssl/);
+  assert.match(PLATFORMS.youtube.scope, /youtube\.upload/);
 });
 
 test('YouTube refuses files that are not videos', async () => {
