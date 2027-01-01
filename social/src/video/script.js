@@ -12,6 +12,7 @@ import { beatDuration } from './timeline.js';
 // No end card: a Short cuts on its last beat and loops back to frame 0.
 export const KINDS = ['type', 'demo'];
 export const MAX_WORDS = 9;
+export const MAX_SAY_WORDS = 12;
 export const MIN_SECONDS = 12;
 export const MAX_SECONDS = 14;
 const str = { type: 'string' };
@@ -179,6 +180,8 @@ export function normalizeSpec(spec) {
       kind: b.kind,
       text: String(b.text || '').replace(/\s+/g, ' ').trim(),
       demo: b.kind === 'demo' && DEMO_NAMES.includes(b.demo) ? b.demo : 'none',
+      // The voice-over for this beat, spoken from its start.
+      ...(b.say ? { say: String(b.say).replace(/[*<>]/g, '').replace(/\s+/g, ' ').trim() } : {}),
     }))
     .filter((b) => b.kind !== 'demo' || b.demo !== 'none');
   // Frame 0 is the real app under the hook.
@@ -191,6 +194,7 @@ export function normalizeSpec(spec) {
   beats = beats.filter((b) => b.text);
   if (beats.length < 2) throw new Error('The script is too short.');
   if (beats.some((b) => wordCount(b.text) > MAX_WORDS + 3)) throw new Error('A line is far too long.');
+  if (beats.some((b) => b.say && wordCount(b.say) > MAX_SAY_WORDS)) throw new Error(`A spoken line is over ${MAX_SAY_WORDS} words; Shorts talk in short bursts.`);
   // Too long: drop beats from the end, keeping the hook and the payoff.
   while (beats.length > 2 && specSeconds(beats) > MAX_SECONDS) beats.pop();
   const seconds = specSeconds(beats);

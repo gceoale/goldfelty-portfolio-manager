@@ -7,8 +7,10 @@ import { loadFacts } from '../generate.js';
 import { loadQueue } from '../queue.js';
 import { score } from '../metrics.js';
 import { recentHooks, recentTitles } from '../hook.js';
-import { writeVideo, normalizeSpec } from './script.js';
+import { writeVideo, normalizeSpec, MAX_SECONDS } from './script.js';
 import { buildTimeline } from './timeline.js';
+import { speak, fishKey } from './voice.js';
+import { loadTracks, pickTrack, musicStart } from './music.js';
 import { DEMOS, loadAssets } from './demos.js';
 import { findFfmpeg, makeSfx, makeBed, mixAudio, playerHtml, renderFrames } from './render.js';
 
@@ -33,7 +35,10 @@ export function videoHistory(items) {
   return { recentPremises, recentHooks: recentHooks(items, 'youtube'), recentTitles: recentTitles(items, 'youtube'), lessons };
 }
 
-export async function makeVideo(deps, { client, spec, format = '', log = deps.log, outDir = dataPath('videos/made') } = {}) {
+// How far past the usual length a spoken Short may run.
+export const VOICE_SLACK = 2.5;
+
+export async function makeVideo(deps, { client, spec, format = '', log = deps.log, outDir = dataPath('videos/made'), musicDir = dataPath('music'), recentTracks = [] } = {}) {
   const config = deps.config;
   let finalSpec = spec ? normalizeSpec(spec) : null;
   let review = null;
@@ -42,7 +47,20 @@ export async function makeVideo(deps, { client, spec, format = '', log = deps.lo
     ({ spec: finalSpec, review } = await writeVideo(client, { config, facts: loadFacts(), ...history, format, log }));
   }
   const ffmpeg = await findFfmpeg(config);
-  const timeline = buildTimeline(finalSpec, DEMOS);
+  // The voice-over first: spoken lines can stretch their beats.
+  let voice = [];
+  if (finalSpec.beats.some((b) => b.say)) {
+    const key = fishKey();
+    for (const b of finalSpec.beats) voice.push(b.say ? await speak(b.say, { key, ffmpeg }) : null);
+  }
+  const timeline = buildTimeline(finalSpec, DEMOS, { voice });
+  const spoken = timeline.beats.filter((b) => b.kind !== 'founding').at(-1).end;
+  if (spoken > MAX_SECONDS + VOICE_SLACK) {
+    throw new Error(`With the voice-over the Short runs ${spoken.toFixed(1)} seconds; keep it under ${MAX_SECONDS + VOICE_SLACK}. Shorten the spoken lines.`);
+  }
+  // A track cut so its drop lands on the payoff.
+  const picked = pickTrack(loadTracks(musicDir), finalSpec.title, recentTracks);
+  const track = picked ? { file: picked.file, start: musicStart(picked.drop, timeline.dropAt) } : null;
 
   fs.mkdirSync(outDir, { recursive: true });
   const stamp = new Date(deps.now()).toISOString().slice(0, 10);
@@ -53,10 +71,12 @@ export async function makeVideo(deps, { client, spec, format = '', log = deps.lo
   const bed = await makeBed(ffmpeg, timeline.duration, path.join(cache, `bed-${timeline.duration.toFixed(2)}.wav`));
   const { music } = await mixAudio({
     ffmpeg,
+    lines: timeline.lines,
+    track,
     sfxEvents: timeline.sfx,
     sfxFiles,
     duration: timeline.duration,
-    musicDir: dataPath('music'),
+    musicDir,
     seed: finalSpec.title,
     output: audio,
     bed,
@@ -81,7 +101,7 @@ export async function makeVideo(deps, { client, spec, format = '', log = deps.lo
     },
   });
   fs.rmSync(audio, { force: true });
-  fs.writeFileSync(`${base}.json`, JSON.stringify({ spec: finalSpec, review }, null, 2));
+  fs.writeFileSync(`${base}.json`, JSON.stringify({ spec: finalSpec, review, music: picked?.name ?? null, duration: timeline.duration }, null, 2));
   appendLog(`made video ${path.basename(file)} (${timeline.duration.toFixed(1)}s, ${Math.round((Date.now() - started) / 1000)}s to render)`);
   return { file, spec: finalSpec, review, duration: timeline.duration };
 }

@@ -40,13 +40,22 @@ export function beatDuration(beat, demos) {
   return 3.0;
 }
 
-export function buildTimeline(spec, demos) {
+// voice: per beat, { file, seconds } for its spoken line, or nothing. A beat
+// lasts at least as long as its line, plus a breath.
+export const VOICE_START = { hook: 0.05, other: 0.12 };
+export const VOICE_TAIL = 0.3;
+
+export function buildTimeline(spec, demos, { voice = [] } = {}) {
   let t = 0;
   const beats = [];
   const sfx = [];
+  const spoken = [];
   spec.beats.forEach((beat, i) => {
     const start = t;
-    const dur = beatDuration(beat, demos);
+    const said = voice[i];
+    const speakAt = i === 0 ? VOICE_START.hook : VOICE_START.other;
+    const dur = Math.max(beatDuration(beat, demos), said ? speakAt + said.seconds + VOICE_TAIL : 0);
+    if (said) spoken.push({ file: said.file, start: start + speakAt, end: start + speakAt + said.seconds });
     // A hook is two lines; the player draws them one above the other.
     const lines = beat.hook ? beat.hook.map(parseWords) : null;
     const words = lines ? lines.flat() : parseWords(beat.text);
@@ -70,7 +79,10 @@ export function buildTimeline(spec, demos) {
     sfx.push({ sfx: 'chime', at: t + 0.1 });
     t += FOUNDING_SECONDS;
   }
-  return { duration: t, beats, sfx, demo: DEMO };
+  // The music's drop hits in the gap right after the spoken hook, at full
+  // level, as the payoff comes on screen; with no voice, where beat 2 starts.
+  const dropAt = spoken[0] ? spoken[0].end + 0.1 : beats[1]?.start ?? 0;
+  return { duration: t, beats, sfx, lines: spoken, dropAt, demo: DEMO };
 }
 
 // "Founding 100": every subscriber is one gold dot (the logo's dot) in a

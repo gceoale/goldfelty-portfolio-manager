@@ -28,6 +28,12 @@ Delete the key once the comment is up.
 
 ## 2. Check the last 48 hours (Studio, no JS scraping)
 
+Before any YouTube or Studio step, follow the **YOUTUBE CHANNEL SWITCH +
+SHARED LOCK** block in the scheduled task’s own SKILL.md
+(`~/.claude/scheduled-tasks/goldfelty-daily-short/SKILL.md`). Mate in Phonk
+uses the same Chrome at the same times, and the active channel is
+browser-wide. Release the lock when you’re done with YouTube.
+
 Make sure Studio is on **Goldfelty**. Open
 `https://studio.youtube.com/channel/UCSq6HYDHIg0ROlUY19r4M5w`. If the account
 menu shows another channel (for example gceoale), switch at
@@ -81,12 +87,29 @@ Write `~/.goldfelty-social/daily/shorts/<slug>/spec.json`:
   "description": "2–3 plain sentences of what the video shows. https://goldfelty.com",
   "comment_question": "How many wallets do you check in a week? Comment a number.",
   "beats": [
-    { "kind": "demo", "text": "", "demo": "one-total" },
-    { "kind": "demo", "text": "Even the one that *can’t connect.*", "demo": "exodus" },
-    { "kind": "type", "text": "Read-only. *Still counts.*", "demo": "none" }
+    { "kind": "demo", "text": "", "demo": "one-total", "say": "Four wallets. One number." },
+    { "kind": "demo", "text": "Even the one that *can’t connect.*", "demo": "exodus", "say": "Even Exodus, which can’t connect. Paste the address, it counts." },
+    { "kind": "type", "text": "Read-only. *Still counts.*", "demo": "none", "say": "Read-only. Still in your total." }
   ]
 }
 ```
+
+**Every beat has a `say` line: the voice-over.** The user won’t watch a
+Short with no voice (2027-01-01).
+
+- The first beat’s line is the hook, spoken: it starts on frame 0.
+- At most 12 words per line, in short spoken bursts. Contractions are fine.
+- It says what the screen shows, a little more than the on-screen text,
+  never something else. The on-screen text is the short version of the
+  line.
+- The same facts rules apply to every spoken word.
+- The maker makes the voice with Fish Audio, using the key in
+  `~/.goldfelty-social/.env`. It stretches a beat to fit its line, and
+  refuses a Short that runs past about 16.5 s: shorten the lines if it
+  does.
+- The music is picked automatically from `~/.goldfelty-social/music` (Pixabay
+  tracks only), cut so its drop hits right after the spoken hook, and ducked
+  under the voice. Never add other songs.
 
 Rules (the maker refuses scripts that break the first five):
 
@@ -94,7 +117,8 @@ Rules (the maker refuses scripts that break the first five):
   concrete count or a dare. It has to be literally true.
 - **Beat 1** is a demo with a click or a screen change (not `wallets` or `big-send`), and
   its text stays empty.
-- **Length:** 12–14 seconds. The payoff lands by about 5 s. No outro and no
+- **Length:** 12–14 seconds before the voice stretches it (up to about
+  16.5 s with the voice). The payoff lands by about 5 s. No outro and no
   call to action on screen.
 - **Title:** a stakes line. It never names Goldfelty or a version.
 - **Description:** plain sentences, ending with the link. The maker puts the
@@ -119,6 +143,13 @@ subscribing.
 
 Then check the result:
 
+- **The voice:** transcribe the finished mp4 and compare it with the
+  `say` lines. Every word must come through over the music.
+  ```bash
+  ffmpeg -v error -y -i <mp4> -ac 1 -ar 16000 /tmp/gf-mix.wav
+  ~/randoms/hypnosis/.venv/bin/python -c "import wave,numpy as np;from faster_whisper import WhisperModel as M;w=wave.open('/tmp/gf-mix.wav');a=np.frombuffer(w.readframes(w.getnframes()),np.int16).astype(np.float32)/32768;print(' '.join(s.text for s in M('small.en',device='cpu',compute_type='int8').transcribe(a,language='en')[0]))"
+  ```
+
 - **Stills:** extract and look at frames at 0.1 s, 1 s, about 5 s and
   0.4 s into the card:
   `ffmpeg -ss <t> -i <mp4> -frames:v 1 <png>`.
@@ -135,6 +166,8 @@ Then check the result:
 2. Title and description: from the spec. The description is the comment
    question, a blank line, the description text, and this line:
    `Subscribe to join the Founding 100 (you’d be #<N+1>).`
+   Last line: `Music: <track file name, without .mp3> (Pixabay)`. The track
+   is in the render’s .json next to the mp4.
 3. Settings: “No, it’s not made for kids”, not age-restricted, no paid
    promotion. Altered or synthetic content: **No** (it’s a recording of the
    real app). Tags: `crypto portfolio tracker, crypto wallet, metamask, phantom,
