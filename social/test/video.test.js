@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpHome, makeTestDeps, freshToken } from './helpers.js';
 import { normalizeConfig } from '../src/config.js';
 import { parseWords, buildTimeline, firstActionAt, DEMO, HOOK_LEAD } from '../src/video/timeline.js';
@@ -221,12 +221,22 @@ test('the player draws every beat of the sample without errors', { skip: !canPla
   assert.deepEqual(errors, []);
 });
 
-test('a short video renders end to end', { skip: !canPlay && 'no browser', timeout: 120_000 }, async () => {
-  const spec = sample;
+// The picture's own length, by decoding it: the file's length is the longer
+// of picture and sound, so it can hide a picture that stops early.
+function videoSeconds(file) {
+  const r = spawnSync(ffmpeg, ['-hide_banner', '-i', file, '-map', '0:v:0', '-f', 'null', '-'], { encoding: 'utf8' });
+  const frames = [...String(r.stderr).matchAll(/frame=\s*(\d+)/g)].at(-1);
+  return frames ? Number(frames[1]) / 30 : 0;
+}
+
+test('a short video renders end to end, picture to the last frame', { skip: !canPlay && 'no browser', timeout: 120_000 }, async () => {
+  // With the Founding 100 card, which sits in the last second and a half.
+  const spec = { ...sample, army: 3 };
   const { deps } = makeTestDeps({ now: Date.now() });
   const made = await makeVideo(deps, { spec, outDir: path.join(home, 'out') });
   assert.ok(fs.existsSync(made.file));
   assert.ok(Math.abs(seconds(made.file) - made.duration) < 0.3);
+  assert.ok(Math.abs(videoSeconds(made.file) - made.duration) < 0.1, `picture ${videoSeconds(made.file)}s of ${made.duration}s`);
   assert.ok(fs.existsSync(made.file.replace(/\.mp4$/, '.json')));
 });
 

@@ -141,7 +141,10 @@ export async function renderFrames({ ffmpeg, html, audio, output, fps = FPS, onP
       '-i', audio,
       '-map', '0:v', '-map', '1:a',
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', String(fps),
-      '-c:a', 'copy', '-shortest', '-movflags', '+faststart',
+      // An exact length, not -shortest: with frames arriving slower than real
+      // time, -shortest ends the video early (it only buffers 10 s of the
+      // other stream), cutting the last seconds of the Short.
+      '-c:a', 'copy', '-t', (frames / fps).toFixed(3), '-movflags', '+faststart',
       output,
     ], { stdio: ['pipe', 'ignore', 'pipe'] });
     let stderr = '';

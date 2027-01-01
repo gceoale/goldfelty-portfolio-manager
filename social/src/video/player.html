@@ -115,9 +115,18 @@ function typeHTML(words, lt, dur, size, top, align = 'left') {
 // The two-line hook at the top of the first beat: big centred capitals, the
 // second line in gold. Already in place on frame 0 (no rise-in), it leaves
 // with the beat.
+// As big as the widest line allows across the 896 px between the margins,
+// measured in the real font (a per-character guess left it far too small).
+function hookSize(lines) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = "100px 'Instrument Serif'";
+  const widest = Math.max(1, ...lines.map((l) => ctx.measureText(l.map((x) => x.w).join(' ')).width));
+  // A little under the full width: the words carry padding and the hook drifts larger.
+  return Math.min(150, Math.floor((860 * 100) / (widest * 1.04)));
+}
+
 function hookHTML(lines, lt, dur) {
-  const chars = Math.max(1, ...lines.map((l) => l.map((x) => x.w).join(' ').length));
-  const size = Math.min(150, Math.floor(896 / (chars * 0.62)));
+  const size = hookSize(lines);
   const second = (lines[1] || []).map((x) => ({ ...x, em: true }));
   const shown = 2; // shifts the rise-in into the past, so every word is up at lt = 0
   return typeHTML(lines[0], lt + shown, dur + shown, size, 150, 'center') +
