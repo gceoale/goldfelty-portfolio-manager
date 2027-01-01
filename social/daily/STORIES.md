@@ -70,7 +70,7 @@ If a theft has no honest tie-in (an exchange hack, a rug pull), don’t use it.
 Each story needs at least two reputable sources in the script’s `sources`.
 Use only the facts they agree on. Where sources differ, leave the detail out.
 
-### $50M USDT, address poisoning: 20 Dec 2025 (used 2027-01-01 as the test)
+### $50M USDT, address poisoning: 20 Dec 2025 (published 2027-01-01: youtube.com/shorts/vmS95fpbmUI)
 - At 3:06 UTC a trader sent a 50 USDT test.
 - A scammer then planted a lookalike address in his history with a tiny
   transfer.

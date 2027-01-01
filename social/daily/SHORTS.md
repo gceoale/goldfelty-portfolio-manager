@@ -21,7 +21,8 @@ Read all of this and `social/HOOKS.md` before starting. Paths:
 ## 1. Comments first (even if a later step stops the run)
 
 For each entry in `published.json` with a `comment_pending` text: open
-`https://www.youtube.com/shorts/<video_id>` in your own new tab. Check the
+`https://studio.youtube.com/video/<video_id>/comments` in your own new tab.
+Never open the watch page: it plays sound. Check the
 channel hasn’t already commented. Then post the text as Goldfelty, and try
 ⋮ → Pin. If pinning asks for verification, cancel: that’s the user’s to do.
 Delete the key once the comment is up.
@@ -33,6 +34,15 @@ SHARED LOCK** block in the scheduled task’s own SKILL.md
 (`~/.claude/scheduled-tasks/goldfelty-daily-short/SKILL.md`). Mate in Phonk
 uses the same Chrome at the same times, and the active channel is
 browser-wide. Release the lock when you’re done with YouTube.
+
+**Goldfelty and Mate in Phonk are on different Google accounts.** The
+channel switcher page only lists the signed-in account’s channels. If
+Goldfelty isn’t there:
+1. Open the avatar menu → **Switch account**.
+2. Pick **Goldfelty** in the other account’s list. (It shows “No
+   subscribers” until it has some.)
+
+Then open Studio and confirm the channel id.
 
 Make sure Studio is on **Goldfelty**. Open
 `https://studio.youtube.com/channel/UCSq6HYDHIg0ROlUY19r4M5w`. If the account
@@ -152,8 +162,11 @@ Then check the result:
 
 ## 6. Upload in Studio (your own new tab, Goldfelty channel)
 
-1. Go to Studio → Create → Upload videos. Send the mp4 with `file_upload`
-   to the page’s file input; don’t click it.
+1. Copy the mp4 into `/Users/ITSMYDAMNMAC/goldfelty-portfolio-manager/`
+   first: the upload tool only reads files from the working folder. Delete
+   the copy once it’s published. Then go to Studio → Create → Upload videos
+   and send the copy with `file_upload` to the page’s file input; don’t
+   click it.
 2. Title and description: from the spec. The description is the comment
    question, a blank line, the description text, and this line:
    `Subscribe to join the Founding 100 (you’d be #<N+1>).`
@@ -168,8 +181,12 @@ Then check the result:
    asks for phone verification.
 5. Check the Content tab: the Short is Public, with the right title.
 
-Right after it’s live, post the comment question from Goldfelty under the
-Short and try to pin it, as in step 1. If that fails, save the text as
+Right after it’s live, post the comment question from Goldfelty on
+`https://studio.youtube.com/video/<video_id>/comments` (the “Add a comment”
+box). Never open the Short’s watch page: it plays sound in the user’s Chrome.
+Then try ⋮ → Pin. Until the user verifies the channel, Pin opens a
+“Verify your YouTube account” help tab: close it and leave the comment
+unpinned. If that fails, save the text as
 `comment_pending`.
 
 ## 7. Log
