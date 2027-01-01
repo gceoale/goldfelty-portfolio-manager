@@ -173,9 +173,13 @@ Then check the result:
    Last line: `Music: <track file name, without .mp3> (Pixabay)`. The track
    is in the render’s .json next to the mp4.
 3. Settings: “No, it’s not made for kids”, not age-restricted, no paid
-   promotion. Altered or synthetic content: **No** (it’s a recording of the
-   real app). Tags: `crypto portfolio tracker, crypto wallet, metamask, phantom,
-   ledger, self custody, desktop app, goldfelty,` and leave the rest as
+   promotion. **AI use: No.** Studio asks only about making a real person
+   say something, altering real footage, inventing a realistic scene, or AI
+   music as the main focus. The narrator is a generic voice, the visuals are
+   graphics and real app screens, and the music is licensed. Tags: the
+   story’s own (for example `crypto scam, address poisoning, crypto theft,
+   crypto wallet, self custody,`), then `crypto portfolio tracker,
+   goldfelty,`, and leave the rest as
    default.
 4. Visibility **Public**, then Publish. Skip any custom-thumbnail step that
    asks for phone verification.
